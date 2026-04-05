@@ -11,3 +11,6 @@ wheels/
 
 # Datasets
 data/dataset/kitti/*
+
+# Preprocessed flow
+data/preprocessed_flow/*
