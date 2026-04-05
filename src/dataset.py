@@ -56,9 +56,15 @@ class KITTIDataset(Dataset):
         return img.float() / 255.0  # (1, H, W), [0, 1]
 
     def __load_flow_img(self, seq_id: str, idx: int) -> torch.Tensor:
-        """Load a precomputed RAFT flow tensor from .npy file."""
-        path = os.path.join(self.flow_dir, seq_id, f"{idx:06d}_{idx + 1:06d}.npy")
-        flow = np.load(path)
+        """Load a precomputed RAFT flow tensor from .npz or .npy file."""
+        npz_path = os.path.join(self.flow_dir, seq_id, f"{idx:06d}_{idx + 1:06d}.npz")
+        npy_path = os.path.join(self.flow_dir, seq_id, f"{idx:06d}_{idx + 1:06d}.npy")
+
+        if os.path.exists(npz_path):
+            flow = np.load(npz_path)["flow"]
+        else:
+            flow = np.load(npy_path)
+
         flow = torch.from_numpy(flow).float()
 
         # Resize flow to match img_size while keeping displacement in pixel units.

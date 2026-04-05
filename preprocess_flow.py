@@ -51,24 +51,44 @@ def preprocess_sequence(
     preprocess: callable,
     device: torch.device,
     img_size: tuple[int, int],
+    batch_size: int,
 ) -> None:
-    img_dir = os.path.join(seq_dir, "image_02", "data")
+    img_dir = os.path.join(seq_dir, "image_2")
+    frame_count = len(os.listdir(img_dir))
 
     # Create output directory if it doesn't exist
     os.makedirs(output_dir, exist_ok=False)
 
-    for idx in tqdm(
-        range(len(os.listdir(img_dir)) - 1),
-        desc=f"Processing sequence {os.path.basename(seq_dir)}",
-    ):
-        frame_1 = load_frame(os.path.join(img_dir, f"{idx:06d}.png"), img_size)
-        frame_2 = load_frame(os.path.join(img_dir, f"{idx + 1:06d}.png"), img_size)
+    with torch.inference_mode():
+        for start_idx in tqdm(
+            range(0, frame_count - 1, batch_size),
+            desc=f"Processing sequence {os.path.basename(seq_dir)}",
+        ):
+            end_idx = min(start_idx + batch_size, frame_count - 1)
+            batch_frames_1 = []
+            batch_frames_2 = []
 
-        flow = compute_flow(model, frame_1, frame_2, preprocess, device)
+            for idx in range(start_idx, end_idx):
+                batch_frames_1.append(
+                    load_frame(os.path.join(img_dir, f"{idx:06d}.png"), img_size)
+                )
+                batch_frames_2.append(
+                    load_frame(os.path.join(img_dir, f"{idx + 1:06d}.png"), img_size)
+                )
 
-        out_path = os.path.join(output_dir, f"{idx:06d}_{idx + 1:06d}.npy")
+            img1 = torch.stack(batch_frames_1).to(device, non_blocking=True)
+            img2 = torch.stack(batch_frames_2).to(device, non_blocking=True)
+            img1, img2 = preprocess(img1, img2)
 
-        np.save(out_path, flow.numpy())
+            use_amp = device.type == "cuda"
+            with torch.autocast(device_type=device.type, enabled=use_amp):
+                flows = model(img1, img2)[-1]  # (B, 2, H, W)
+
+            flows = flows.float().cpu()
+
+            for offset, idx in enumerate(range(start_idx, end_idx)):
+                out_path = os.path.join(output_dir, f"{idx:06d}_{idx + 1:06d}.npz")
+                np.savez_compressed(out_path, flow=flows[offset].numpy())
 
     print(
         f"{len(os.listdir(img_dir)) - 1} frame pairs processed. Saved to {output_dir}."
@@ -79,8 +99,11 @@ def preprocess_all(
     kitti_root: str,
     output_dir: str,
     img_size: tuple[int, int],
+    batch_size: int,
 ) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if device.type == "cuda":
+        torch.backends.cudnn.benchmark = True
     model, preprocess = load_model(device)
 
     output_name = f"raft_flow_{datetime.now():%Y%m%d_%H%M%S}"
@@ -94,9 +117,17 @@ def preprocess_all(
         seq_dir = os.path.join(kitti_root, "sequences", seq)
         out_dir = os.path.join(output_dir, seq)
 
-        preprocess_sequence(seq_dir, out_dir, model, preprocess, device, img_size)
+        preprocess_sequence(
+            seq_dir,
+            out_dir,
+            model,
+            preprocess,
+            device,
+            img_size,
+            batch_size,
+        )
 
-    print(f"All sequences processed. Precomputed flow saved to {output_dir}.")
+    print(f"All sequences processed. Preprocessed flow saved to {output_dir}.")
 
 
 if __name__ == "__main__":
@@ -110,8 +141,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--output-dir",
         type=str,
-        default="./data/precomputed_flow",
-        help="Directory to save precomputed flow .npy files.",
+        default="./data/preprocessed_flow",
+        help="Directory to save compressed preprocessed flow .npz files.",
     )
     parser.add_argument(
         "--height",
@@ -125,10 +156,17 @@ if __name__ == "__main__":
         default=640,
         help="Width to resize images to for RAFT input.",
     )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=32,
+        help="Number of frame pairs to process per RAFT forward pass.",
+    )
     args = parser.parse_args()
 
     preprocess_all(
         kitti_root=args.kitti_root,
         output_dir=args.output_dir,
         img_size=(args.height, args.width),
+        batch_size=args.batch_size,
     )
