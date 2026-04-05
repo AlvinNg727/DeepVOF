@@ -53,7 +53,7 @@ class KITTIDataset(Dataset):
             antialias=True,
         )
 
-        return img.float() / 255.0  # (H, W), [0, 1]
+        return img.float() / 255.0  # (1, H, W), [0, 1]
 
     def __load_flow_img(self, seq_id: str, idx: int) -> torch.Tensor:
         """Load a precomputed RAFT flow tensor from .npy file."""
@@ -61,7 +61,7 @@ class KITTIDataset(Dataset):
         flow = np.load(path)
         flow = torch.from_numpy(flow).float()
 
-        # resize flow to match img_size
+        # Resize flow to match img_size while keeping displacement in pixel units.
         _, fh, fw = flow.shape
         if (fh, fw) != self.img_size:
             flow = TF.resize(
@@ -72,6 +72,11 @@ class KITTIDataset(Dataset):
             )
             flow[0] *= self.img_size[1] / fw  # scale x flow
             flow[1] *= self.img_size[0] / fh  # scale y flow
+
+        # Normalize flow for scale invariance across different image resolutions.
+        h, w = flow.shape[-2:]
+        flow[0] /= w
+        flow[1] /= h
 
         return flow
 
