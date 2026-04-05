@@ -31,7 +31,7 @@ class KITTIDataset(Dataset):
         self.abs_poses = {}  # the absolute poses for each sequence
 
         for seq_id in sequences:
-            img_dir = os.path.join(root_dir, "sequences", seq_id, "image_0")
+            img_dir = os.path.join(root_dir, "sequences", seq_id, "image_2")
             pose_file = os.path.join(root_dir, "poses", f"{seq_id}.txt")
 
             self.img_dirs[seq_id] = img_dir
@@ -45,7 +45,8 @@ class KITTIDataset(Dataset):
     def __load_gray_img(self, seq_id: str, idx: int) -> torch.Tensor:
         """Load a single grayscale image as a tensor."""
         path = os.path.join(self.img_dirs[seq_id], f"{idx:06d}.png")
-        img = decode_image(path, mode=ImageReadMode.GRAY)
+        img = decode_image(path, mode=ImageReadMode.RGB)
+        img = TF.rgb_to_grayscale(img)
         img = TF.resize(
             img,
             size=self.img_size,
