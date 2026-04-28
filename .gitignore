@@ -10,7 +10,7 @@ wheels/
 .venv
 
 # Datasets
-data/dataset/kitti/*
+data/dataset/*
 
 # Preprocessed flow
 data/preprocessed_flow/*
