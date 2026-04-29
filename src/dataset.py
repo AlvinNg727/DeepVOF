@@ -153,7 +153,6 @@ class KITTIDataset(Dataset):
                 pair = torch.cat([pair, flows[i]], dim=0)  # (4, H, W)
             frame_pairs.append(pair)
 
-        return {
-            "frames": torch.stack(frame_pairs),
-            "poses": torch.from_numpy(np.stack(rel_poses)).float(),
-        }  # (seq_len, 2or4, H, W), (seq_len, 6)
+        return torch.stack(frame_pairs), torch.from_numpy(
+            np.stack(rel_poses)
+        ).float()  # (seq_len, 2or4, H, W), (seq_len, 6)

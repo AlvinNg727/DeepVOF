@@ -14,10 +14,16 @@ from tqdm import tqdm
 
 from src.dataset import KITTIDataset
 from src.models import DeepVO, PoseLoss
-from src.utils import Logger
+from src.utils import (
+    Logger,
+    compute_ate,
+    compute_rpe,
+    print_ate_report,
+    print_rpe_report,
+)
 
 
-def load_dataset(cfg: dict) -> tuple[DataLoader, DataLoader]:
+def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
     flow_dir = cfg["data"]["flow_dir"]
 
     def parse_seq_param(seq_list) -> list[str]:
@@ -42,15 +48,6 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, DataLoader]:
         img_size=(img_h, img_w),
         augment=False,
     )
-    val_dataset = KITTIDataset(
-        root_dir="./data/dataset/kitti/dataset",
-        sequences=val_seq,
-        seq_len=seq_len,
-        flow_dir=flow_dir,
-        img_size=(img_h, img_w),
-        augment=False,
-    )
-
     train_dataloader = DataLoader(
         train_dataset,
         batch_size=batch_size,
@@ -58,15 +55,27 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, DataLoader]:
         num_workers=4,
         pin_memory=True,
     )
-    val_dataloader = DataLoader(
-        val_dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        num_workers=4,
-        pin_memory=True,
-    )
 
-    return train_dataloader, val_dataloader
+    val_dataloaders = []
+    for seq_id in val_seq:
+        val_dataset = KITTIDataset(
+            root_dir="./data/dataset/kitti/dataset",
+            sequences=[seq_id],
+            seq_len=seq_len,
+            flow_dir=flow_dir,
+            img_size=(img_h, img_w),
+            augment=False,
+        )
+        val_dataloader = DataLoader(
+            val_dataset,
+            batch_size=batch_size,
+            shuffle=False,
+            num_workers=4,
+            pin_memory=True,
+        )
+        val_dataloaders.append(val_dataloader)
+
+    return train_dataloader, val_dataloaders
 
 
 # @torch.compile(mode="reduce-overhead")
@@ -85,7 +94,7 @@ def train_epoch(
     model.train()
     total_loss = 0.0
 
-    progress_bar = tqdm(
+    pbar = tqdm(
         loader,
         desc=f"Epoch [{epoch:>4}/{epochs}] train",
         leave=False,
@@ -93,7 +102,7 @@ def train_epoch(
         unit="batch",
     )
 
-    for frames, poses_gt in progress_bar:
+    for frames, poses_gt in pbar:
         frames, poses_gt = frames.to(device), poses_gt.to(device)
         hidden = model.init_hidden(frames.size(0), device)
         optimizer.zero_grad()
@@ -111,29 +120,16 @@ def train_epoch(
         scaler.update()
 
         total_loss += loss.item()
-        progress_bar.set_postfix(
-            loss=f"{loss.item():.4f}", scale=f"{scaler.get_scale():.0f}"
-        )
+        pbar.set_postfix(loss=f"{loss.item():.4f}", scale=f"{scaler.get_scale():.0f}")
 
     return total_loss / len(loader)
-
-
-def compute_ate_proxy(pred_poses: np.ndarray, gt_poses: np.ndarray) -> float:
-    def acc(poses):
-        traj = np.zeros((len(poses) + 1, 3))
-        for i, p in enumerate(poses):
-            traj[i + 1] = traj[i] + p[:3]
-        return traj
-
-    diff = acc(pred_poses) - acc(gt_poses)
-    return float(np.sqrt((diff**2).sum(axis=1).mean()))
 
 
 @torch.no_grad()
 # @torch.compile(mode="reduce-overhead")
 def validate(
     model: nn.Module,
-    loader: DataLoader,
+    loaders: list[DataLoader],
     criterion: nn.Module,
     device: torch.device,
     amp_enabled: bool,
@@ -141,32 +137,65 @@ def validate(
     epochs: int,
 ) -> tuple[float, float]:
     model.eval()
-    total_loss, all_preds, all_gts = 0.0, [], []
+    total_loss = 0.0
+    total_batches = 0
+    ate_scores = []
 
-    pbar = tqdm(
-        loader,
+    seq_bar = tqdm(
+        loaders,
         desc=f"Epoch [{epoch:>4}/{epochs}]   val ",
         leave=False,
         dynamic_ncols=True,
-        unit="batch",
+        unit="seq",
     )
 
-    for frames, poses_gt in pbar:
-        frames, poses_gt = frames.to(device), poses_gt.to(device)
-        hidden = model.init_hidden(frames.size(0), device)
+    for seq_loader in seq_bar:
+        hidden = None
+        all_preds, all_gts = [], []
+        seq_loss = 0.0
 
-        with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
-            poses_pred, _ = model(frames, hidden)
-            loss = criterion(poses_pred, poses_gt).item()
+        batch_bar = tqdm(
+            seq_loader,
+            desc=f"Validating Seq {seq_loader.dataset.sequences[0]}",
+            leave=False,
+            dynamic_ncols=True,
+            unit="batch",
+        )
 
-        total_loss += loss
-        all_preds.append(poses_pred.cpu().numpy())
-        all_gts.append(poses_gt.cpu().numpy())
-        pbar.set_postfix(loss=f"{loss:.4f}")
+        for frames, poses_gt in batch_bar:
+            frames, poses_gt = frames.to(device), poses_gt.to(device)
 
-    preds_np = np.concatenate([p.reshape(-1, 6) for p in all_preds])
-    gts_np = np.concatenate([g.reshape(-1, 6) for g in all_gts])
-    return total_loss / len(loader), compute_ate_proxy(preds_np, gts_np)
+            if hidden is None:
+                hidden = model.init_hidden(frames.size(0), device)
+            else:
+                hidden = tuple(
+                    h.detach()[:, : frames.size(0), :].contiguous() for h in hidden
+                )
+
+            with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+                poses_pred, hidden = model(frames, hidden)
+                loss = criterion(poses_pred, poses_gt).item()
+
+            seq_loss += loss
+            all_preds.append(poses_pred.cpu().numpy())
+            all_gts.append(poses_gt.cpu().numpy())
+            batch_bar.set_postfix(loss=f"{loss:.4f}")
+
+        preds_np = np.concatenate(all_preds).reshape(-1, 6)
+        gts_np = np.concatenate(all_gts).reshape(-1, 6)
+        seq_ate = compute_ate(preds_np, gts_np, with_scale=True)
+        ate_scores.append(seq_ate.trans_ate)
+
+        total_loss += seq_loss
+        total_batches += len(seq_loader)
+
+        seq_bar.set_postfix(
+            seq=f"{seq_loader.dataset.sequences[0]}",
+            loss=f"{seq_loss / len(seq_loader):.4f}",
+            ATE=f"{seq_ate.trans_ate:.4f} m",
+        )
+
+    return total_loss / total_batches, float(np.mean(ate_scores))
 
 
 def save_checkpoint(state: dict, path: str) -> None:
@@ -176,7 +205,7 @@ def save_checkpoint(state: dict, path: str) -> None:
 
 def train(
     train_dataloader: DataLoader,
-    val_dataloader: DataLoader,
+    val_dataloaders: list[DataLoader],
     device: torch.device,
     cfg: dict,
 ) -> None:
@@ -239,7 +268,7 @@ def train(
         )
         val_loss, val_ate = validate(
             model,
-            val_dataloader,
+            val_dataloaders,
             criterion,
             device,
             amp_enabled,
@@ -300,16 +329,57 @@ def train(
 
     tqdm.write(f"\nTraining complete. Best val ATE: {best_ate:.4f} m")
 
+    # Final evaluation on validation set with best checkpoint
+    best_checkpoint = torch.load(os.path.join(model_dir, f"{model_name}_best.pth"))
+    model.load_state_dict(best_checkpoint["model_state_dict"])
+
+    # Collect all val poses one more time for RPE (reuse validate's collection logic)
+    model.eval()
+    with torch.no_grad():
+        for seq_loader in val_dataloaders:
+            tqdm.write(
+                f"Evaluating on Seq {seq_loader.dataset.sequences[0]} for final RPE report..."
+            )
+
+            hidden = None
+            seq_preds, seq_gts = [], []
+
+            for frames, poses_gt in seq_loader:
+                frames, poses_gt = frames.to(device), poses_gt.to(device)
+
+                if hidden is None:
+                    hidden = model.init_hidden(frames.size(0), device)
+                else:
+                    hidden = tuple(
+                        h.detach()[:, : frames.size(0), :].contiguous() for h in hidden
+                    )
+
+                with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+                    poses_pred, hidden = model(frames, hidden)
+                seq_preds.append(poses_pred.cpu().numpy())
+                seq_gts.append(poses_gt.cpu().numpy())
+
+        preds_np = np.concatenate([p.reshape(-1, 6) for p in seq_preds])
+        gts_np = np.concatenate([g.reshape(-1, 6) for g in seq_gts])
+
+        ate_result = compute_ate(preds_np, gts_np, with_scale=True)
+        rpe_result = compute_rpe(
+            preds_np, gts_np
+        )  # defaults to 100–800 m KITTI lengths
+
+        print_ate_report(ate_result, prefix=model_name)
+        print_rpe_report(rpe_result, prefix=model_name)
+
 
 def main(cfg: dict) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
 
-    train_dataloader, val_dataloader = load_dataset(cfg)
+    train_dataloader, val_dataloaders = load_dataset(cfg)
 
     train(
         train_dataloader=train_dataloader,
-        val_dataloader=val_dataloader,
+        val_dataloaders=val_dataloaders,
         device=device,
         cfg=cfg,
     )
