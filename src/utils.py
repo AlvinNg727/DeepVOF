@@ -1,4 +1,28 @@
+import csv
+import os
+
 import numpy as np
+
+
+class Logger:
+    FIELDS = ["epoch", "train_loss", "val_loss", "val_ate", "lr", "loss_scale"]
+
+    def __init__(self, log_dir: str):
+        os.makedirs(log_dir, exist_ok=True)
+        self.path = os.path.join(log_dir, "log.csv")
+
+        self.__file = open(self.path, "a", newline="")
+        self.__writer = csv.DictWriter(self.__file, fieldnames=self.FIELDS)
+
+        self.__writer.writeheader()
+        self.__file.flush()
+
+    def __del__(self):
+        self.__file.close()
+
+    def log(self, **kwargs) -> None:
+        self.__writer.writerow({k: kwargs.get(k, "") for k in self.FIELDS})
+        self.__file.flush()
 
 
 def load_poses(pose_file: str) -> np.ndarray:
