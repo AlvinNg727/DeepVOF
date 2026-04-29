@@ -14,3 +14,6 @@ data/dataset/*
 
 # Preprocessed flow
 data/preprocessed_flow/*
+
+# model checkpoints
+models/*
