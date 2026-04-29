@@ -412,4 +412,4 @@ def print_rpe_report(result: RPEResult, prefix: str = "") -> None:
         f"{result.rot_drift_mean:.6f}" if not np.isnan(result.rot_drift_mean) else "N/A"
     )
     tqdm.write(f"{'Mean':>{col_w[0]}} | {mean_t:>{col_w[1]}} | {mean_r:>{col_w[2]}}")
-    tqdm.write()
+    tqdm.write("\n")

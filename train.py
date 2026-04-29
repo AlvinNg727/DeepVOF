@@ -335,6 +335,7 @@ def train(
 
     # Collect all val poses one more time for RPE (reuse validate's collection logic)
     model.eval()
+    ate_scores, rpe_scores = [], []
     with torch.no_grad():
         for seq_loader in val_dataloaders:
             tqdm.write(
@@ -356,19 +357,29 @@ def train(
 
                 with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
                     poses_pred, hidden = model(frames, hidden)
+
                 seq_preds.append(poses_pred.cpu().numpy())
                 seq_gts.append(poses_gt.cpu().numpy())
 
-        preds_np = np.concatenate([p.reshape(-1, 6) for p in seq_preds])
-        gts_np = np.concatenate([g.reshape(-1, 6) for g in seq_gts])
+            preds_np = np.concatenate(seq_preds).reshape(-1, 6)
+            gts_np = np.concatenate(seq_gts).reshape(-1, 6)
 
-        ate_result = compute_ate(preds_np, gts_np, with_scale=True)
-        rpe_result = compute_rpe(
-            preds_np, gts_np
-        )  # defaults to 100–800 m KITTI lengths
+            ate_result = compute_ate(preds_np, gts_np, with_scale=True)
+            rpe_result = compute_rpe(
+                preds_np, gts_np
+            )  # defaults to 100–800 m KITTI lengths
+            ate_scores.append(ate_result)
+            rpe_scores.append(rpe_result)
 
-        print_ate_report(ate_result, prefix=model_name)
-        print_rpe_report(rpe_result, prefix=model_name)
+            print_ate_report(ate_result, prefix=model_name)
+            print_rpe_report(rpe_result, prefix=model_name)
+
+        tqdm.write(
+            f"Final Average Translation ATE: {np.mean([a.trans_ate for a in ate_scores]):.4f} m"
+        )
+        tqdm.write(
+            f"Final Average Rotation ATE: {np.mean([a.rot_ate for a in ate_scores]):.4f} deg"
+        )
 
 
 def main(cfg: dict) -> None:
