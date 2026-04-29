@@ -256,7 +256,7 @@ def train(
             train_loss=round(train_loss, 6),
             val_loss=round(val_loss, 6),
             val_ate=round(val_ate, 6),
-            lr=lr,
+            lr=lr.item(),
             loss_scale=loss_scale,
         )
 
@@ -320,7 +320,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--config",
         type=str,
-        default="./config.yaml",
+        default="./configs/config_baseline.yaml",
         help="Path to the training configuration file",
     )
     args = parser.parse_args()

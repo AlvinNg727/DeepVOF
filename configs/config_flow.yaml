@@ -1,0 +1,18 @@
+data:
+    flow_dir: "./data/preprocessed_flow/raft_flow_20260405_223622"
+    train_seq: [0, 2, 4, 6, 8, 9, 10]
+    val_seq: [3, 5, 7]
+    seq_len: 5
+    img_h: 192
+    img_w: 640
+
+train:
+    epochs: 100
+    batch_size: 16
+    lr: 1e-4
+    grad_clip: 1.0
+    rotation_weight: 100.0
+    amp: True
+
+paths:
+    model_name: "DeepVO_optical_flow"

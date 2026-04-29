@@ -15,4 +15,4 @@ train:
     amp: True
 
 paths:
-    model_name: "DeepVO_baseline"
+    model_name: "DeepVOF_baseline"
