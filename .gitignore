@@ -17,3 +17,6 @@ data/preprocessed_flow/*
 
 # model checkpoints
 models/*
+
+# results
+results/*
