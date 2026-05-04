@@ -25,7 +25,16 @@ class RPEResult(NamedTuple):
 
 
 class Logger:
-    FIELDS = ["epoch", "train_loss", "val_loss", "val_ate", "lr", "loss_scale"]
+    FIELDS = [
+        "epoch",
+        "train_loss",
+        "val_loss",
+        "val_ate",
+        "lr",
+        "loss_scale",
+        "t_weight",
+        "r_weight",
+    ]
 
     def __init__(self, log_dir: str):
         os.makedirs(log_dir, exist_ok=True)

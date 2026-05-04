@@ -7,8 +7,8 @@ import torch
 import torch.nn as nn
 import yaml
 from torch.amp import GradScaler
-from torch.optim import Adam
-from torch.optim.lr_scheduler import ReduceLROnPlateau
+from torch.optim import AdamW
+from torch.optim.lr_scheduler import CosineAnnealingLR
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -21,6 +21,10 @@ from src.utils import (
     print_ate_report,
     print_rpe_report,
 )
+
+WARMUP_RATIO = 0.05  # use first 5% of the sequence for warmup
+WARMUP_MIN = 2
+WARMUP_MAX = 15  # to prevent too long warmup
 
 
 def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
@@ -46,7 +50,8 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
         seq_len=seq_len,
         flow_dir=flow_dir,
         img_size=(img_h, img_w),
-        augment=False,
+        stride=seq_len // 2,
+        augment=True,
     )
     train_dataloader = DataLoader(
         train_dataset,
@@ -54,6 +59,8 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
         shuffle=True,
         num_workers=4,
         pin_memory=True,
+        prefetch_factor=4,
+        persistent_workers=True,
     )
 
     val_dataloaders = []
@@ -64,6 +71,7 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
             seq_len=seq_len,
             flow_dir=flow_dir,
             img_size=(img_h, img_w),
+            stride=1,
             augment=False,
         )
         val_dataloader = DataLoader(
@@ -72,6 +80,8 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
             shuffle=False,
             num_workers=4,
             pin_memory=True,
+            prefetch_factor=4,
+            persistent_workers=True,
         )
         val_dataloaders.append(val_dataloader)
 
@@ -86,13 +96,15 @@ def train_epoch(
     optimizer: torch.optim.Optimizer,
     scaler: torch.cuda.amp.GradScaler,
     device: torch.device,
-    grad_clip: float,
+    grad_clip_cnn: float,
+    grad_clip_lstm: float,
     amp_enabled: bool,
     epoch: int,
     epochs: int,
 ) -> float:
     model.train()
     total_loss = 0.0
+    hidden = None
 
     pbar = tqdm(
         loader,
@@ -104,7 +116,16 @@ def train_epoch(
 
     for frames, poses_gt in pbar:
         frames, poses_gt = frames.to(device), poses_gt.to(device)
+
+        # if hidden is None:
+        #     hidden = model.init_hidden(frames.size(0), device)
+        # else:
+        #     hidden = tuple(
+        #         h.detach()[:, : frames.size(0), :].contiguous() for h in hidden
+        #     )
+
         hidden = model.init_hidden(frames.size(0), device)
+
         optimizer.zero_grad()
 
         with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
@@ -114,7 +135,31 @@ def train_epoch(
         scaler.scale(loss).backward()
 
         scaler.unscale_(optimizer)
-        nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_clip)
+
+        # Compute per-component gradient norms
+        def grad_norm(params):
+            total = 0.0
+            for p in params:
+                if p.grad is not None:
+                    total += p.grad.detach().norm(2).item() ** 2
+            return total**0.5
+
+        cnn_norm = grad_norm(model.cnn.parameters())
+        lstm_norm = grad_norm(model.lstm.parameters())
+
+        if cnn_norm > grad_clip_cnn:
+            tqdm.write(
+                f"  [Epoch {epoch}] Gradient norm for CNN ({cnn_norm:.4f}) exceeds clip value ({grad_clip_cnn}). Clipping applied."
+            )
+        if lstm_norm > grad_clip_lstm:
+            tqdm.write(
+                f"  [Epoch {epoch}] Gradient norm for LSTM ({lstm_norm:.4f}) exceeds clip value ({grad_clip_lstm}). Clipping applied."
+            )
+
+        nn.utils.clip_grad_norm_(model.cnn.parameters(), max_norm=grad_clip_cnn)
+        nn.utils.clip_grad_norm_(model.lstm.parameters(), max_norm=grad_clip_lstm)
+        nn.utils.clip_grad_norm_(model.regressor.parameters(), max_norm=5.0)
+        # nn.utils.clip_grad_norm_(criterion.parameters(), max_norm=1.0)
 
         scaler.step(optimizer)
         scaler.update()
@@ -154,6 +199,10 @@ def validate(
         all_preds, all_gts = [], []
         seq_loss = 0.0
 
+        warmup_batches = max(
+            WARMUP_MIN, min(WARMUP_MAX, int(len(seq_loader) * WARMUP_RATIO))
+        )
+
         batch_bar = tqdm(
             seq_loader,
             desc=f"Validating Seq {seq_loader.dataset.sequences[0]}",
@@ -162,7 +211,7 @@ def validate(
             unit="batch",
         )
 
-        for frames, poses_gt in batch_bar:
+        for i, (frames, poses_gt) in enumerate(batch_bar):
             frames, poses_gt = frames.to(device), poses_gt.to(device)
 
             if hidden is None:
@@ -173,6 +222,11 @@ def validate(
                 )
 
             with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+                if i < warmup_batches:
+                    # Skip loss computation for warmup batches
+                    poses_pred, hidden = model(frames, hidden)
+                    continue
+
                 poses_pred, hidden = model(frames, hidden)
                 loss = criterion(poses_pred, poses_gt).item()
 
@@ -187,7 +241,7 @@ def validate(
         ate_scores.append(seq_ate.trans_ate)
 
         total_loss += seq_loss
-        total_batches += len(seq_loader)
+        total_batches += len(seq_loader) - warmup_batches
 
         seq_bar.set_postfix(
             seq=f"{seq_loader.dataset.sequences[0]}",
@@ -214,16 +268,22 @@ def train(
         in_channels=4 if cfg["data"]["flow_dir"] else 2,
         dropout=0.5,
     ).to(device)
-    criterion = PoseLoss(rotation_weight=cfg["train"]["rotation_weight"])
-    optimizer = Adam(model.parameters(), lr=torch.tensor(float(cfg["train"]["lr"])))
-    scheduler = ReduceLROnPlateau(optimizer, mode="min", factor=0.5, patience=10)
+    criterion = PoseLoss().to(device)
+    optimizer = AdamW(
+        # list(model.parameters()) + list(criterion.parameters()),
+        model.parameters(),
+        lr=torch.tensor(float(cfg["train"]["lr"])),
+        weight_decay=torch.tensor(float(cfg["train"]["weight_decay"])),
+    )
+    scheduler = CosineAnnealingLR(optimizer, T_max=cfg["train"]["epochs"], eta_min=1e-6)
 
     amp_enabled = cfg["train"].get("amp", True) and device.type == "cuda"
     scaler = GradScaler(device=device.type, enabled=amp_enabled)
 
     best_ate = float("inf")
     epochs = cfg["train"]["epochs"]
-    grad_clip = cfg["train"]["grad_clip"]
+    grad_clip_cnn = cfg["train"]["grad_clip_cnn"]
+    grad_clip_lstm = cfg["train"]["grad_clip_lstm"]
     model_name = cfg["paths"]["model_name"]
     model_dir = os.path.join("models", model_name)
 
@@ -251,6 +311,7 @@ def train(
     )
 
     for epoch in epoch_bar:
+        criterion.reset_epoch_warning()
         t0 = time.time()
         lr = optimizer.param_groups[0]["lr"]
 
@@ -261,7 +322,8 @@ def train(
             optimizer,
             scaler,
             device,
-            grad_clip,
+            grad_clip_cnn,
+            grad_clip_lstm,
             amp_enabled,
             epoch,
             epochs,
@@ -276,17 +338,21 @@ def train(
             epochs,
         )
 
-        scheduler.step(val_loss)
+        scheduler.step()
         elapsed = time.time() - t0
         loss_scale = scaler.get_scale() if amp_enabled else 1.0
+        # t_weight = float(torch.exp(criterion.t_weight).item())
+        # r_weight = float(torch.exp(criterion.r_weight).item())
 
         logger.log(
             epoch=epoch,
             train_loss=round(train_loss, 6),
             val_loss=round(val_loss, 6),
             val_ate=round(val_ate, 6),
-            lr=lr.item(),
+            lr=round(lr.item(), 6),
             loss_scale=loss_scale,
+            # t_weight=round(t_weight, 6),
+            # r_weight=round(r_weight, 6),
         )
 
         epoch_bar.set_postfix(
@@ -294,6 +360,8 @@ def train(
             val=f"{val_loss:.4f}",
             ATE=f"{val_ate:.4f}",
             lr=f"{lr:.2e}",
+            # t_weight=f"{t_weight:.4f}",
+            # r_weight=f"{r_weight:.4f}",
             scale=f"{loss_scale:.0f}",
             time=f"{elapsed:.1f}s",
         )

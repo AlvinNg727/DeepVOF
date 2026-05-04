@@ -10,8 +10,9 @@ train:
     epochs: 100
     batch_size: 16
     lr: 1e-4
-    grad_clip: 1.0
-    rotation_weight: 100.0
+    weight_decay: 1e-2
+    grad_clip_cnn: 10.0
+    grad_clip_lstm: 5.0
     amp: True
 
 paths:
