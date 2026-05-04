@@ -99,7 +99,11 @@ def pose_to_se3(pose: np.ndarray) -> np.ndarray:
     """
     pose = np.asarray(pose, dtype=np.float64)
     t = pose[:3]
-    r = Rotation.from_euler("xyz", pose[3:]).as_matrix()
+    # `rot_to_euler` uses the ZYX (yaw-pitch-roll) convention and returns
+    # angles as [roll, pitch, yaw]. Reconstruct the rotation using the
+    # same convention: Rotation.from_euler('zyx', [yaw, pitch, roll]).
+    angles = np.asarray(pose[3:], dtype=np.float64)
+    r = Rotation.from_euler("zyx", angles[::-1], degrees=False).as_matrix()
 
     T = np.eye(4, dtype=np.float64)
     T[:3, :3] = r
@@ -186,7 +190,20 @@ def umeyama_alignment(
     # Cross-covariance
     Sigma = (dst_c.T @ src_c) / N
 
-    U, S_vals, Vt = np.linalg.svd(Sigma)
+    if not np.isfinite(Sigma).all() or np.allclose(Sigma, 0):
+        # Degenerate case: return identity alignment
+        R = np.eye(D, dtype=np.float64)
+        s = 1.0
+        t = mu_dst - mu_src
+        return R, s, t
+
+    try:
+        U, S_vals, Vt = np.linalg.svd(Sigma)
+    except np.linalg.LinAlgError:
+        R = np.eye(D, dtype=np.float64)
+        s = 1.0
+        t = mu_dst - mu_src
+        return R, s, t
 
     # Correction vector to ensure det(R) = +1 (proper rotation, not reflection)
     d = np.ones(D, dtype=np.float64)
