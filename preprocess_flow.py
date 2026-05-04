@@ -1,5 +1,6 @@
 import os
 from argparse import ArgumentParser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import numpy as np
@@ -59,7 +60,7 @@ def preprocess_sequence(
     # Create output directory if it doesn't exist
     os.makedirs(output_dir, exist_ok=False)
 
-    with torch.inference_mode():
+    with torch.inference_mode(), ThreadPoolExecutor(max_workers=8) as pool:
         for start_idx in tqdm(
             range(0, frame_count - 1, batch_size),
             desc=f"Processing sequence {os.path.basename(seq_dir)}",
@@ -84,11 +85,15 @@ def preprocess_sequence(
             with torch.autocast(device_type=device.type, enabled=use_amp):
                 flows = model(img1, img2)[-1]  # (B, 2, H, W)
 
-            flows = flows.float().cpu()
+            flows = flows.float().cpu().numpy()
+
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
 
             for offset, idx in enumerate(range(start_idx, end_idx)):
                 out_path = os.path.join(output_dir, f"{idx:06d}_{idx + 1:06d}.npz")
-                np.savez_compressed(out_path, flow=flows[offset].numpy())
+                arr = flows[offset]
+                pool.submit(np.savez_compressed, out_path, flow=arr)
 
     print(
         f"{len(os.listdir(img_dir)) - 1} frame pairs processed. Saved to {output_dir}."
