@@ -14,16 +14,20 @@ class KITTIDataset(Dataset):
         self,
         root_dir: str,
         sequences: list[str],
+        color: bool = False,  # if True, load color images instead of grayscale
         seq_len: int = 5,
         flow_dir: str | None = None,  # pass precomputed flow
+        flow_only: bool = False,  # if True, only return flow and poses, no images
         img_size: tuple[int, int] = (192, 640),  # (H, W),
         stride: int | None = None,  # stride for sliding window
         augment: bool = False,
     ) -> None:
         self.root_dir = root_dir
         self.sequences = sequences
+        self.color = color
         self.seq_len = seq_len
         self.flow_dir = flow_dir
+        self.flow_only = flow_only
         self.img_size = img_size
         self.stride = stride if stride is not None else max(1, seq_len // 2)
         self.augment = augment
@@ -69,6 +73,18 @@ class KITTIDataset(Dataset):
         )(img)
 
         return img.float() / 255.0  # (1, H, W), [0, 1]
+
+    def __load_color_img(self, seq_id: str, idx: int) -> torch.Tensor:
+        """Load a single color image as a tensor."""
+        path = os.path.join(self.img_dirs[seq_id], f"{idx:06d}.png")
+        img = decode_image(path, mode=ImageReadMode.RGB)
+        img = v2.Resize(
+            size=self.img_size,
+            interpolation=v2.InterpolationMode.BILINEAR,
+            antialias=True,
+        )(img)
+
+        return img.float() / 255.0  # (3, H, W), [0, 1]
 
     def __load_flow_img(self, seq_id: str, idx: int) -> torch.Tensor:
         """Load a precomputed RAFT flow tensor from .pt, .npz, or .npy file."""
@@ -135,11 +151,14 @@ class KITTIDataset(Dataset):
             ...
 
         # Color jitter with 50% chance (only on frames, not flows or poses)
-        # if torch.rand(1).item() < 0.5:
-        #     frames = [
-        #         v2.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1)(f)
-        #         for f in frames
-        #     ]
+        if not self.flow_only and self.color:
+            if torch.rand(1).item() < 0.5:
+                frames = [
+                    v2.ColorJitter(
+                        brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1
+                    )(f)
+                    for f in frames
+                ]
 
         # Noise addition with 25% chance (only on frames, not flows or poses)
         if torch.rand(1).item() < 0.25:
@@ -155,9 +174,13 @@ class KITTIDataset(Dataset):
         abs_poses = self.abs_poses[seq_id][start_idx : start_idx + self.seq_len + 1]
 
         # load frames
-        frames = [
-            self.__load_gray_img(seq_id, start_idx + i) for i in range(self.seq_len + 1)
-        ]
+        if not self.flow_only:
+            frames = [
+                self.__load_gray_img(seq_id, start_idx + i)
+                if not self.color
+                else self.__load_color_img(seq_id, start_idx + i)
+                for i in range(self.seq_len + 1)
+            ]
 
         # load relative poses
         rel_poses = [
@@ -181,7 +204,11 @@ class KITTIDataset(Dataset):
         # stack frames
         frame_pairs = []
         for i in range(self.seq_len):
-            pair = torch.cat([frames[i], frames[i + 1]], dim=0)  # (2, H, W)
+            if self.flow_only:
+                pair = torch.empty(0)  # dummy tensor since we won't use frames
+            else:
+                pair = torch.cat([frames[i], frames[i + 1]], dim=0)  # (2, H, W)
+
             if flows is not None:
                 pair = torch.cat([pair, flows[i]], dim=0)  # (4, H, W)
             frame_pairs.append(pair)

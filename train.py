@@ -13,7 +13,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.dataset import KITTIDataset
-from src.models import DeepVO, PoseLoss
+from src.models import DeepVO, NewDeepVO, PoseLoss, load_pretrained_flownet
 from src.utils import (
     Logger,
     compute_ate,
@@ -42,16 +42,18 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
     seq_len = cfg["data"]["seq_len"]
     img_h = cfg["data"]["img_h"]
     img_w = cfg["data"]["img_w"]
+    stride = cfg["data"]["stride"]
     batch_size = cfg["train"]["batch_size"]
 
     train_dataset = KITTIDataset(
         root_dir="./data/dataset/kitti/dataset",
         sequences=train_seq,
+        color=True,
         seq_len=seq_len,
         flow_dir=flow_dir,
         img_size=(img_h, img_w),
-        stride=seq_len // 2,
-        augment=True,
+        stride=stride,
+        augment=False,
     )
     train_dataloader = DataLoader(
         train_dataset,
@@ -68,6 +70,7 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
         val_dataset = KITTIDataset(
             root_dir="./data/dataset/kitti/dataset",
             sequences=[seq_id],
+            color=True,
             seq_len=seq_len,
             flow_dir=flow_dir,
             img_size=(img_h, img_w),
@@ -96,8 +99,8 @@ def train_epoch(
     optimizer: torch.optim.Optimizer,
     scaler: GradScaler,
     device: torch.device,
-    grad_clip_cnn: float,
-    grad_clip_lstm: float,
+    grad_clip_cnn: float | None,
+    grad_clip_lstm: float | None,
     amp_enabled: bool,
     epoch: int,
     epochs: int,
@@ -117,14 +120,14 @@ def train_epoch(
     for frames, poses_gt in pbar:
         frames, poses_gt = frames.to(device), poses_gt.to(device)
 
-        # if hidden is None:
-        #     hidden = model.init_hidden(frames.size(0), device)
-        # else:
-        #     hidden = tuple(
-        #         h.detach()[:, : frames.size(0), :].contiguous() for h in hidden
-        #     )
+        if hidden is None:
+            hidden = model.init_hidden(frames.size(0), device)
+        else:
+            hidden = tuple(
+                h.detach()[:, : frames.size(0), :].contiguous() for h in hidden
+            )
 
-        hidden = model.init_hidden(frames.size(0), device)
+        # hidden = model.init_hidden(frames.size(0), device)
 
         optimizer.zero_grad()
 
@@ -144,21 +147,22 @@ def train_epoch(
                     total += p.grad.detach().norm(2).item() ** 2
             return total**0.5
 
-        cnn_norm = grad_norm(model.cnn.parameters())
-        lstm_norm = grad_norm(model.lstm.parameters())
+        if grad_clip_cnn is not None:
+            cnn_norm = grad_norm(model.cnn.parameters())
+            if cnn_norm > grad_clip_cnn:
+                tqdm.write(
+                    f"  [Epoch {epoch}] Gradient norm for CNN ({cnn_norm:.4f}) exceeds clip value ({grad_clip_cnn}). Clipping applied."
+                )
+            nn.utils.clip_grad_norm_(model.cnn.parameters(), max_norm=grad_clip_cnn)
+        elif grad_clip_lstm is not None:
+            lstm_norm = grad_norm(model.lstm.parameters())
+            if lstm_norm > grad_clip_lstm:
+                tqdm.write(
+                    f"  [Epoch {epoch}] Gradient norm for LSTM ({lstm_norm:.4f}) exceeds clip value ({grad_clip_lstm}). Clipping applied."
+                )
+            nn.utils.clip_grad_norm_(model.lstm.parameters(), max_norm=grad_clip_lstm)
 
-        if cnn_norm > grad_clip_cnn:
-            tqdm.write(
-                f"  [Epoch {epoch}] Gradient norm for CNN ({cnn_norm:.4f}) exceeds clip value ({grad_clip_cnn}). Clipping applied."
-            )
-        if lstm_norm > grad_clip_lstm:
-            tqdm.write(
-                f"  [Epoch {epoch}] Gradient norm for LSTM ({lstm_norm:.4f}) exceeds clip value ({grad_clip_lstm}). Clipping applied."
-            )
-
-        nn.utils.clip_grad_norm_(model.cnn.parameters(), max_norm=grad_clip_cnn)
-        nn.utils.clip_grad_norm_(model.lstm.parameters(), max_norm=grad_clip_lstm)
-        nn.utils.clip_grad_norm_(model.regressor.parameters(), max_norm=5.0)
+        # nn.utils.clip_grad_norm_(model.regressor.parameters(), max_norm=5.0)
         # nn.utils.clip_grad_norm_(criterion.parameters(), max_norm=1.0)
 
         scaler.step(optimizer)
@@ -264,11 +268,14 @@ def train(
     cfg: dict,
 ) -> None:
     # Initialize model, loss, optimizer, and scheduler
-    dropout = cfg["train"].get("dropout", 0.1)
-    model = DeepVO(
-        in_channels=4 if cfg["data"]["flow_dir"] else 2,
-        dropout=dropout,
-    ).to(device)
+    model = NewDeepVO(
+        in_channels=6,
+        input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
+        lstm_dropout=cfg["train"]["lstm_dropout"],
+        conv_dropout=cfg["train"]["conv_dropout"],
+    )
+    model = load_pretrained_flownet(model, cfg["paths"]["flownet_checkpoint"])
+    model.to(device)
     criterion = PoseLoss().to(device)
     optimizer = AdamW(
         model.parameters(),
@@ -313,7 +320,8 @@ def train(
     )
     tqdm.write(f"Mixed prec.  : {'ON (float16)' if amp_enabled else 'OFF (float32)'}")
     tqdm.write(f"LR / WD      : {cfg['train']['lr']} / {cfg['train']['weight_decay']}")
-    tqdm.write(f"Dropout      : {dropout}  |  Warmup: {warmup_epochs} epochs\n")
+    tqdm.write(f"Conv Dropout : {cfg['train']['conv_dropout']}")
+    tqdm.write(f"LSTM Dropout : {cfg['train']['lstm_dropout']}")
 
     logger = Logger(log_dir=os.path.join(model_dir, "logs"))
     tqdm.write(f"Logging to: {logger.path}")

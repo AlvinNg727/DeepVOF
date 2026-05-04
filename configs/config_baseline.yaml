@@ -2,20 +2,23 @@ data:
     flow_dir: # Set to empty string to disable loading optical flow data, else set to the directory containing the optical flow .npz files
     train_seq: [0, 2, 4, 6, 8, 9, 10]
     val_seq: [3, 5, 7]
-    seq_len: 5
+    seq_len: 6
     img_h: 192
     img_w: 640
+    stride: 3
 
 train:
     epochs: 100
     batch_size: 16
-    lr: 5e-4
+    lr: 1e-4
     weight_decay: 1e-4
-    dropout: 0.1
+    lstm_dropout: 0.2
+    conv_dropout: 0.2
     warmup_epochs: 5
     grad_clip_cnn: 10.0
     grad_clip_lstm: 5.0
     amp: True
 
 paths:
-    model_name: "DeepVOF_baseline"
+    model_name: "DeepVO_baseline"
+    flownet_checkpoint: "./checkpoint/FlowNet2-S_checkpoint.pth"
