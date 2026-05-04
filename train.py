@@ -272,8 +272,8 @@ def train(
     criterion = PoseLoss().to(device)
     optimizer = AdamW(
         model.parameters(),
-        lr=float(cfg["train"]["lr"]),
-        weight_decay=float(cfg["train"]["weight_decay"]),
+        lr=torch.tensor(float(cfg["train"]["lr"])),
+        weight_decay=torch.tensor(float(cfg["train"]["weight_decay"])),
     )
     epochs = cfg["train"]["epochs"]
     warmup_epochs = cfg["train"].get("warmup_epochs", 0)
