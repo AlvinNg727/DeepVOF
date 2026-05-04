@@ -7,7 +7,11 @@ class CNNBackbone(nn.Module):
         super(CNNBackbone, self).__init__()
 
         def conv_block(
-            in_channels: int, out_channels: int, kernel_size: int, stride: int
+            in_channels: int,
+            out_channels: int,
+            kernel_size: int,
+            stride: int,
+            dropout: float,
         ) -> nn.Sequential:
             return nn.Sequential(
                 nn.Conv2d(
@@ -20,26 +24,34 @@ class CNNBackbone(nn.Module):
                 ),
                 nn.BatchNorm2d(out_channels),
                 nn.ReLU(inplace=True),
+                nn.Dropout2d(dropout),
             )
 
         self.features = nn.Sequential(
-            conv_block(in_channels, 64, 7, 2),
-            conv_block(64, 128, 5, 2),
-            conv_block(128, 256, 5, 2),
-            conv_block(256, 256, 3, 1),
-            conv_block(256, 512, 3, 2),
-            conv_block(512, 512, 3, 1),
-            conv_block(512, 512, 3, 2),
-            conv_block(512, 512, 3, 1),
-            conv_block(512, 1024, 3, 2),
+            conv_block(in_channels, 64, 7, 2, 0.2),
+            conv_block(64, 128, 5, 2, 0.2),
+            conv_block(128, 256, 5, 2, 0.2),
+            conv_block(256, 256, 3, 1, 0.2),
+            conv_block(256, 512, 3, 2, 0.2),
+            conv_block(512, 512, 3, 1, 0.2),
+            conv_block(512, 512, 3, 2, 0.2),
+            conv_block(512, 512, 3, 1, 0.2),
+            conv_block(512, 1024, 3, 2, 0.2),
         )
 
-        self.pool = nn.AdaptiveAvgPool2d((1, 1))
+        self.channel_reduction = nn.Conv2d(1024, 256, kernel_size=1, bias=False)
+
+        self.proj = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(256 * 3 * 10, 1024),
+            nn.ReLU(inplace=True),
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.features(x)  # (B, 1024, H, W)
-        x = self.pool(x)  # (B, 1024, 1, 1)
-        return x.flatten(1)  # (B, 1024)
+        x = self.features(x)  # (B, 1024, 3, 10)
+        x = self.channel_reduction(x)  # (B, 256, 3, 10)
+        x = self.proj(x)  # (B, 1024)
+        return x
 
 
 class DeepVO(nn.Module):
