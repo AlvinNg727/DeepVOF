@@ -2,9 +2,9 @@ import os
 
 import numpy as np
 import torch
-import torchvision.transforms.functional as TF
 from torch.utils.data import Dataset
 from torchvision.io import ImageReadMode, decode_image
+from torchvision.transforms import v2
 
 from . import utils
 
@@ -16,7 +16,8 @@ class KITTIDataset(Dataset):
         sequences: list[str],
         seq_len: int = 5,
         flow_dir: str | None = None,  # pass precomputed flow
-        img_size: tuple[int, int] = (192, 640),  # (H, W)
+        img_size: tuple[int, int] = (192, 640),  # (H, W),
+        stride: int | None = None,  # stride for sliding window
         augment: bool = False,
     ) -> None:
         self.root_dir = root_dir
@@ -24,11 +25,13 @@ class KITTIDataset(Dataset):
         self.seq_len = seq_len
         self.flow_dir = flow_dir
         self.img_size = img_size
+        self.stride = stride if stride is not None else max(1, seq_len // 2)
         self.augment = augment
 
         self.samples = []  # list of sequnces and start idx (seq_id, start_idx)
         self.img_dirs = {}  # the img directory for each sequence
         self.abs_poses = {}  # the absolute poses for each sequence
+        self.flow_file_ext = None  # Cache the flow file extension (.pt, .npz, or .npy)
 
         for seq_id in sequences:
             img_dir = os.path.join(root_dir, "sequences", seq_id, "image_2")
@@ -38,45 +41,59 @@ class KITTIDataset(Dataset):
             poses = utils.load_poses(pose_file)  # (N, 4, 4)
             self.abs_poses[seq_id] = poses
 
+            # Detect flow file extension once to avoid repeated os.path.exists() calls
+            if self.flow_dir is not None and self.flow_file_ext is None:
+                for ext in (".pt", ".npz", ".npy"):
+                    test_flow_path = os.path.join(
+                        self.flow_dir, seq_id, f"000000_000001{ext}"
+                    )
+                    if os.path.exists(test_flow_path):
+                        self.flow_file_ext = ext
+                        break
+                if self.flow_file_ext is None:
+                    self.flow_file_ext = ".pt"
+
             # sliding window
-            for start_idx in range(len(poses) - seq_len):
+            for start_idx in range(0, len(poses) - seq_len, self.stride):
                 self.samples.append((seq_id, start_idx))
 
     def __load_gray_img(self, seq_id: str, idx: int) -> torch.Tensor:
         """Load a single grayscale image as a tensor."""
         path = os.path.join(self.img_dirs[seq_id], f"{idx:06d}.png")
         img = decode_image(path, mode=ImageReadMode.RGB)
-        img = TF.rgb_to_grayscale(img)
-        img = TF.resize(
-            img,
+        img = v2.functional.rgb_to_grayscale(img)
+        img = v2.Resize(
             size=self.img_size,
-            interpolation=TF.InterpolationMode.BILINEAR,
+            interpolation=v2.InterpolationMode.BILINEAR,
             antialias=True,
-        )
+        )(img)
 
         return img.float() / 255.0  # (1, H, W), [0, 1]
 
     def __load_flow_img(self, seq_id: str, idx: int) -> torch.Tensor:
-        """Load a precomputed RAFT flow tensor from .npz or .npy file."""
-        npz_path = os.path.join(self.flow_dir, seq_id, f"{idx:06d}_{idx + 1:06d}.npz")
-        npy_path = os.path.join(self.flow_dir, seq_id, f"{idx:06d}_{idx + 1:06d}.npy")
+        """Load a precomputed RAFT flow tensor from .pt, .npz, or .npy file."""
+        file_ext = self.flow_file_ext or ".npz"
+        flow_path = os.path.join(
+            self.flow_dir, seq_id, f"{idx:06d}_{idx + 1:06d}{file_ext}"
+        )
 
-        if os.path.exists(npz_path):
-            flow = np.load(npz_path)["flow"]
+        if file_ext == ".pt":
+            flow = torch.load(flow_path, map_location="cpu")
+        elif file_ext == ".npz":
+            flow = np.load(flow_path, mmap_mode="r")["flow"]
         else:
-            flow = np.load(npy_path)
+            flow = np.load(flow_path, mmap_mode="r")
 
-        flow = torch.from_numpy(flow).float()
+        flow = torch.from_numpy(np.array(flow)).float()
 
         # Resize flow to match img_size while keeping displacement in pixel units.
         _, fh, fw = flow.shape
         if (fh, fw) != self.img_size:
-            flow = TF.resize(
-                flow,
+            flow = v2.Resize(
                 size=self.img_size,
-                interpolation=TF.InterpolationMode.BILINEAR,
+                interpolation=v2.InterpolationMode.BILINEAR,
                 antialias=True,
-            )
+            )(flow)
             flow[0] *= self.img_size[1] / fw  # scale x flow
             flow[1] *= self.img_size[0] / fh  # scale y flow
 
@@ -96,7 +113,7 @@ class KITTIDataset(Dataset):
         """Apply data augmentation across all frames."""
         # Horizontal flip with 50% chance
         if torch.rand(1).item() < 0.5:
-            frames = [TF.hflip(f) for f in frames]
+            frames = [v2.functional.horizontal_flip(f) for f in frames]
 
             # flip poses
             for p in poses:
@@ -107,10 +124,26 @@ class KITTIDataset(Dataset):
             if flows is not None:
                 flipped = []
                 for flow in flows:
-                    flow = TF.hflip(flow)
+                    flow = v2.functional.horizontal_flip(flow)
                     flow[0] *= -1  # flip x flow
                     flipped.append(flow)
                 flows = flipped
+
+        # Crop with 50% chance
+        if torch.rand(1).item() < 0.5:
+            # TODO: Implement random cropping that is consistent across frames, poses, and flows
+            ...
+
+        # Color jitter with 50% chance (only on frames, not flows or poses)
+        # if torch.rand(1).item() < 0.5:
+        #     frames = [
+        #         v2.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1)(f)
+        #         for f in frames
+        #     ]
+
+        # Noise addition with 25% chance (only on frames, not flows or poses)
+        if torch.rand(1).item() < 0.25:
+            frames = [v2.GaussianNoise()(f) for f in frames]  # Add small Gaussian noise
 
         return frames, poses, flows
 
