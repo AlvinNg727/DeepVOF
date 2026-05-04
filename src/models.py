@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+from tqdm import tqdm
 
 
 class CNNBackbone(nn.Module):
@@ -125,16 +126,49 @@ class DeepVO(nn.Module):
 
 
 class PoseLoss(nn.Module):
-    def __init__(self, rotation_weight: float = 100.0) -> None:
+    def __init__(self) -> None:
         super(PoseLoss, self).__init__()
-        self.rotation_weight = rotation_weight
+
+        # self.t_weight = nn.Parameter(torch.zeros(1))
+        # self.r_weight = nn.Parameter(torch.zeros(1))
+
+        # self.__warned_this_epoch = False
+
+        self.rot_weight = 100.0
+
+    def reset_epoch_warning(self):
+        self.__warned_this_epoch = False
 
     def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
         t_pred, r_pred = pred[..., :3], pred[..., 3:]
         t_target, r_target = target[..., :3], target[..., 3:]
 
-        translation_loss = torch.mean((t_pred - t_target) ** 2)
-        rotation_loss = torch.mean((r_pred - r_target) ** 2)
+        t_loss = torch.mean((t_pred - t_target) ** 2)
+        r_loss = torch.mean((r_pred - r_target) ** 2)
 
-        total_loss = translation_loss + self.rotation_weight * rotation_loss
-        return total_loss
+        # self.t_weight.data.clamp_(-1.0, 1.0)
+        # self.r_weight.data.clamp_(-1.0, 1.0)
+
+        # if not self.__warned_this_epoch:
+        #     if abs(self.t_weight.item()) == 1.0:
+        #         tqdm.write(
+        #             f"[PoseLoss] WARNING: t_weight hit clamp boundary ({self.t_weight.item():.4f})"
+        #         )
+        #         self.__warned_this_epoch = True
+        #     if abs(self.r_weight.item()) == 1.0:
+        #         tqdm.write(
+        #             f"[PoseLoss] WARNING: r_weight hit clamp boundary ({self.r_weight.item():.4f})"
+        #         )
+        #         self.__warned_this_epoch = True
+
+        # # exp(-s) * MSE + log(1 + exp(2s)) form keeps loss non-negative
+        # total = (
+        #     torch.exp(-self.t_weight) * t_loss
+        #     + torch.log1p(torch.exp(2 * self.t_weight)) / 2
+        #     + torch.exp(-self.r_weight) * r_loss
+        #     + torch.log1p(torch.exp(2 * self.r_weight)) / 2
+        # )
+
+        total = t_loss + self.rot_weight * r_loss
+
+        return total
