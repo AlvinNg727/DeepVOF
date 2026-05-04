@@ -14,7 +14,7 @@ dependencies = [
     "torch>=2.11.0",
     "torchvision>=0.26.0",
     "tqdm>=4.67.3",
-    "triton-windows>=3.6.0.post26",
+    "triton-windows>=3.6.0.post26; sys_platform == 'win32'",
 ]
 
 [tool.uv.sources]
