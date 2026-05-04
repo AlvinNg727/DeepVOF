@@ -25,19 +25,20 @@ class CNNBackbone(nn.Module):
                 ),
                 nn.BatchNorm2d(out_channels),
                 nn.ReLU(inplace=True),
+                # nn.LeakyReLU(0.1, inplace=True),
                 nn.Dropout2d(dropout),
             )
 
         self.features = nn.Sequential(
-            conv_block(in_channels, 64, 7, 2, 0.2),
-            conv_block(64, 128, 5, 2, 0.2),
-            conv_block(128, 256, 5, 2, 0.2),
-            conv_block(256, 256, 3, 1, 0.2),
-            conv_block(256, 512, 3, 2, 0.2),
-            conv_block(512, 512, 3, 1, 0.2),
-            conv_block(512, 512, 3, 2, 0.2),
-            conv_block(512, 512, 3, 1, 0.2),
-            conv_block(512, 1024, 3, 2, 0.2),
+            conv_block(in_channels, 64, 7, 2, 0.0),
+            conv_block(64, 128, 5, 2, 0.0),
+            conv_block(128, 256, 5, 2, 0.0),
+            conv_block(256, 256, 3, 1, 0.0),
+            conv_block(256, 512, 3, 2, 0.0),
+            conv_block(512, 512, 3, 1, 0.0),
+            conv_block(512, 512, 3, 2, 0.0),
+            conv_block(512, 512, 3, 1, 0.0),
+            conv_block(512, 1024, 3, 2, 0.0),
         )
 
         self.channel_reduction = nn.Conv2d(1024, 256, kernel_size=1, bias=False)
@@ -136,8 +137,8 @@ class PoseLoss(nn.Module):
 
         self.rot_weight = 100.0
 
-    def reset_epoch_warning(self):
-        self.__warned_this_epoch = False
+    # def reset_epoch_warning(self):
+    #     self.__warned_this_epoch = False
 
     def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
         t_pred, r_pred = pred[..., :3], pred[..., 3:]

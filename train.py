@@ -94,7 +94,7 @@ def train_epoch(
     loader: DataLoader,
     criterion: nn.Module,
     optimizer: torch.optim.Optimizer,
-    scaler: torch.cuda.amp.GradScaler,
+    scaler: GradScaler,
     device: torch.device,
     grad_clip_cnn: float,
     grad_clip_lstm: float,
@@ -311,7 +311,7 @@ def train(
     )
 
     for epoch in epoch_bar:
-        criterion.reset_epoch_warning()
+        # criterion.reset_epoch_warning()
         t0 = time.time()
         lr = optimizer.param_groups[0]["lr"]
 
