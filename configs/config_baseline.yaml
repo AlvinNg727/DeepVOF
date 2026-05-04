@@ -9,8 +9,10 @@ data:
 train:
     epochs: 100
     batch_size: 16
-    lr: 1e-4
-    weight_decay: 1e-2
+    lr: 5e-4
+    weight_decay: 1e-4
+    dropout: 0.1
+    warmup_epochs: 5
     grad_clip_cnn: 10.0
     grad_clip_lstm: 5.0
     amp: True

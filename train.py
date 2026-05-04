@@ -8,7 +8,7 @@ import torch.nn as nn
 import yaml
 from torch.amp import GradScaler
 from torch.optim import AdamW
-from torch.optim.lr_scheduler import CosineAnnealingLR
+from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, SequentialLR
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -264,24 +264,38 @@ def train(
     cfg: dict,
 ) -> None:
     # Initialize model, loss, optimizer, and scheduler
+    dropout = cfg["train"].get("dropout", 0.1)
     model = DeepVO(
         in_channels=4 if cfg["data"]["flow_dir"] else 2,
-        dropout=0.5,
+        dropout=dropout,
     ).to(device)
     criterion = PoseLoss().to(device)
     optimizer = AdamW(
-        # list(model.parameters()) + list(criterion.parameters()),
         model.parameters(),
-        lr=torch.tensor(float(cfg["train"]["lr"])),
-        weight_decay=torch.tensor(float(cfg["train"]["weight_decay"])),
+        lr=float(cfg["train"]["lr"]),
+        weight_decay=float(cfg["train"]["weight_decay"]),
     )
-    scheduler = CosineAnnealingLR(optimizer, T_max=cfg["train"]["epochs"], eta_min=1e-6)
+    epochs = cfg["train"]["epochs"]
+    warmup_epochs = cfg["train"].get("warmup_epochs", 0)
+    cosine_scheduler = CosineAnnealingLR(
+        optimizer, T_max=epochs - warmup_epochs, eta_min=1e-6
+    )
+    if warmup_epochs > 0:
+        warmup_scheduler = LinearLR(
+            optimizer, start_factor=0.1, end_factor=1.0, total_iters=warmup_epochs
+        )
+        scheduler = SequentialLR(
+            optimizer,
+            schedulers=[warmup_scheduler, cosine_scheduler],
+            milestones=[warmup_epochs],
+        )
+    else:
+        scheduler = cosine_scheduler
 
     amp_enabled = cfg["train"].get("amp", True) and device.type == "cuda"
     scaler = GradScaler(device=device.type, enabled=amp_enabled)
 
     best_ate = float("inf")
-    epochs = cfg["train"]["epochs"]
     grad_clip_cnn = cfg["train"]["grad_clip_cnn"]
     grad_clip_lstm = cfg["train"]["grad_clip_lstm"]
     model_name = cfg["paths"]["model_name"]
@@ -297,7 +311,9 @@ def train(
     tqdm.write(
         f"Flow input   : {'ON (4 channels)' if cfg['data']['flow_dir'] else 'OFF (2 channels)'}"
     )
-    tqdm.write(f"Mixed prec.  : {'ON (float16)' if amp_enabled else 'OFF (float32)'}\n")
+    tqdm.write(f"Mixed prec.  : {'ON (float16)' if amp_enabled else 'OFF (float32)'}")
+    tqdm.write(f"LR / WD      : {cfg['train']['lr']} / {cfg['train']['weight_decay']}")
+    tqdm.write(f"Dropout      : {dropout}  |  Warmup: {warmup_epochs} epochs\n")
 
     logger = Logger(log_dir=os.path.join(model_dir, "logs"))
     tqdm.write(f"Logging to: {logger.path}")
