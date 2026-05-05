@@ -262,17 +262,17 @@ class OpticalFlowCNNBackbone(nn.Module):
                 nn.Conv2d(in_channels, out_channels, kernel_size, stride, padding),
                 nn.ReLU(inplace=True) if relu else nn.Identity(),
                 nn.Dropout2d(p=dropout),
-                nn.MaxPool2d(kernel_size=2, stride=2) if with_pool else nn.Identity(),
+                nn.MaxPool2d(kernel_size=3, stride=2) if with_pool else nn.Identity(),
             )
 
         self.features = nn.Sequential(
-            conv_block(in_channels, 16, with_pool=True),
-            conv_block(16, 32, with_pool=True),
-            conv_block(32, 64, with_pool=True),
-            conv_block(64, 128, with_pool=True),
-            conv_block(128, 128, with_pool=True),
-            conv_block(128, 256, with_pool=True),
-            conv_block(256, 256, with_pool=False),
+            conv_block(in_channels, 16, dropout=dropout, with_pool=True),
+            conv_block(16, 32, dropout=dropout, with_pool=True),
+            conv_block(32, 64, dropout=dropout, with_pool=True),
+            conv_block(64, 128, dropout=dropout, with_pool=True),
+            conv_block(128, 128, dropout=dropout, with_pool=True),
+            conv_block(128, 256, dropout=dropout, with_pool=True),
+            conv_block(256, 256, dropout=dropout, with_pool=False),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -294,9 +294,12 @@ class DeepVOF(nn.Module):
 
         self.cnn = OpticalFlowCNNBackbone(in_channels, input_res, conv_dropout)
 
-        h_out = input_res[0] // (2**6)
-        w_out = input_res[1] // (2**6)
-        self.cnn_feature_dim = 256 * h_out * w_out
+        # compute cnn feature dim dynamically by forwarding a dummy tensor
+        with torch.no_grad():
+            dummy = torch.zeros(1, in_channels, *input_res)
+            out = self.cnn(dummy)
+            # exclude batch dimension
+            self.cnn_feature_dim = int(out.view(1, -1).size(1))
 
         self.lstm = nn.LSTM(
             input_size=self.cnn_feature_dim,
@@ -307,7 +310,8 @@ class DeepVOF(nn.Module):
             dropout=lstm_dropout if lstm_layers > 1 else 0.0,
         )
 
-        self.regressor = nn.Linear(2 * hidden_size, pose_dim)
+        # self.regressor = nn.Linear(2 * hidden_size, pose_dim)
+        self.regressor = nn.Linear(self.cnn_feature_dim, pose_dim)
 
     def init_hidden(
         self, batch_size: int, device: torch.device
@@ -331,12 +335,13 @@ class DeepVOF(nn.Module):
 
         features = features.view(batch_size, seq_len, -1)
 
-        if hidden is None:
-            hidden = self.init_hidden(batch_size, x.device)
+        # if hidden is None:
+        #     hidden = self.init_hidden(batch_size, x.device)
 
-        lstm_out, hidden = self.lstm(features, hidden)
+        # lstm_out, hidden = self.lstm(features, hidden)
 
-        poses = self.regressor(lstm_out)
+        # poses = self.regressor(lstm_out)
+        poses = self.regressor(features)
 
         return poses, hidden
 
