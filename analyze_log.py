@@ -5,7 +5,9 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 
-def analyze_log(log_file):
+def analyze_log(model_name, disable_plotting=False):
+    log_file = os.path.join("models", args.model_name, "logs", "log.csv")
+
     df = pd.read_csv(log_file)
 
     fig, axes = plt.subplots(1, 4, figsize=(20, 4))
@@ -35,8 +37,9 @@ def analyze_log(log_file):
     )
 
     plt.tight_layout()
-    plt.savefig("training_curves.png", dpi=150)
-    plt.show()
+    plt.savefig(f"./models/{model_name}/logs/training_curves.png", dpi=150)
+    if not disable_plotting:
+        plt.show()
 
 
 if __name__ == "__main__":
@@ -44,10 +47,14 @@ if __name__ == "__main__":
     parser.add_argument(
         "--model-name",
         type=str,
-        default="DeepVOF_baseline",
+        required=True,
         help="Name of the model to analyze (default: DeepVOF_baseline)",
+    )
+    parser.add_argument(
+        "--disable-plotting",
+        action="store_true",
+        help="Disable plotting and only print summary statistics",
     )
     args = parser.parse_args()
 
-    log_file = os.path.join("models", args.model_name, "logs", "log.csv")
-    analyze_log(log_file)
+    analyze_log(args.model_name, args.disable_plotting)
