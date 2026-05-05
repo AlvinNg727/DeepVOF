@@ -10,8 +10,7 @@ from torchvision.io import ImageReadMode, decode_image
 from torchvision.models.optical_flow import Raft_Large_Weights, raft_large
 from tqdm import tqdm
 
-TRAINING_SEQUENCES = ["00", "02", "04", "06", "08", "09", "10"]
-VALIDATION_SEQUENCES = ["03", "05", "07"]
+SEQUENCES = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
 
 
 def load_model(device: torch.device) -> tuple[torch.nn.Module, callable]:
@@ -118,7 +117,7 @@ def preprocess_all(
     output_dir = os.path.join(output_dir, output_name)
     os.makedirs(output_dir, exist_ok=False)
 
-    for seq in TRAINING_SEQUENCES + VALIDATION_SEQUENCES:
+    for seq in SEQUENCES:
         seq_dir = os.path.join(kitti_root, "sequences", seq)
         out_dir = os.path.join(output_dir, seq)
 
