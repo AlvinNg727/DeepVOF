@@ -9,14 +9,14 @@ wheels/
 # Virtual environments
 .venv
 
-# Datasets
-data/dataset/*
-
-# Preprocessed flow
-data/preprocessed_flow/*
+# data
+data/*
 
 # model checkpoints
 models/*
 
 # results
 results/*
+
+# checkpoints
+checkpoint/*
