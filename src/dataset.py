@@ -20,6 +20,7 @@ class KITTIDataset(Dataset):
         flow_only: bool = False,  # if True, only return flow and poses, no images
         img_size: tuple[int, int] = (192, 640),  # (H, W),
         stride: int | None = None,  # stride for sliding window
+        mean: torch.Tensor | None = None,  # per-channel mean for normalization
         augment: bool = False,
     ) -> None:
         self.root_dir = root_dir
@@ -30,6 +31,7 @@ class KITTIDataset(Dataset):
         self.flow_only = flow_only
         self.img_size = img_size
         self.stride = stride if stride is not None else max(1, seq_len // 2)
+        self.mean = mean
         self.augment = augment
 
         self.samples = []  # list of sequnces and start idx (seq_id, start_idx)
@@ -71,8 +73,12 @@ class KITTIDataset(Dataset):
             interpolation=v2.InterpolationMode.BILINEAR,
             antialias=True,
         )(img)
+        img = img.float() / 255.0  # (1, H, W), [0, 1]
 
-        return img.float() / 255.0  # (1, H, W), [0, 1]
+        if self.mean is not None:
+            img = img - self.mean[:, None, None]  # per-channel mean normalization
+
+        return img
 
     def __load_color_img(self, seq_id: str, idx: int) -> torch.Tensor:
         """Load a single color image as a tensor."""
@@ -83,8 +89,12 @@ class KITTIDataset(Dataset):
             interpolation=v2.InterpolationMode.BILINEAR,
             antialias=True,
         )(img)
+        img = img.float() / 255.0  # (3, H, W), [0, 1]
 
-        return img.float() / 255.0  # (3, H, W), [0, 1]
+        if self.mean is not None:
+            img = img - self.mean[:, None, None]  # per-channel mean normalization
+
+        return img
 
     def __load_flow_img(self, seq_id: str, idx: int) -> torch.Tensor:
         """Load a precomputed RAFT flow tensor from .pt, .npz, or .npy file."""
@@ -216,3 +226,37 @@ class KITTIDataset(Dataset):
         return torch.stack(frame_pairs), torch.from_numpy(
             np.stack(rel_poses)
         ).float()  # (seq_len, 2or4, H, W), (seq_len, 6)
+
+
+class CityscapesDataset(Dataset):
+    # TODO: Implement Cityscapes dataset class for zero-shot evaluation after training on KITTI.
+    def __init__(
+        self,
+        root_dir: str,
+        sequences: list[str],
+        seq_len: int = 5,
+        flow_dir: str | None = None,  # pass precomputed flow
+        img_size: tuple[int, int] = (192, 640),  # (H, W)
+        augment: bool = False,
+    ) -> None:
+        raise NotImplementedError("CityscapesDataset is not implemented yet.")
+
+    def __load_gray_img(self, seq_id: str, idx: int) -> torch.Tensor:
+        raise NotImplementedError("CityscapesDataset is not implemented yet.")
+
+    def __load_flow_img(self, seq_id: str, idx: int) -> torch.Tensor:
+        raise NotImplementedError("CityscapesDataset is not implemented yet.")
+
+    def __apply_augmentation(
+        self,
+        frames: list[torch.Tensor],
+        poses: list[np.ndarray],
+        flows: list[torch.Tensor] | None,
+    ) -> tuple[list[torch.Tensor], list[np.ndarray], list[torch.Tensor] | None]:
+        raise NotImplementedError("CityscapesDataset is not implemented yet.")
+
+    def __len__(self) -> int:
+        raise NotImplementedError("CityscapesDataset is not implemented yet.")
+
+    def __getitem__(self, idx: int):
+        raise NotImplementedError("CityscapesDataset is not implemented yet.")

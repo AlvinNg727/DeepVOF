@@ -17,6 +17,7 @@ from src.models import DeepVO, NewDeepVO, PoseLoss, load_pretrained_flownet
 from src.utils import (
     Logger,
     compute_ate,
+    compute_mean,
     compute_rpe,
     print_ate_report,
     print_rpe_report,
@@ -45,6 +46,26 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
     stride = cfg["data"]["stride"]
     batch_size = cfg["train"]["batch_size"]
 
+    # Compute mean image for normalization (optional, can be set to None to skip)
+    if cfg["data"]["compute_mean"]:
+        mean_filename = f"{'_'.join(train_seq)}_mean.pt"
+        mean_path = os.path.join("data", mean_filename)
+
+        # check if mean already exists to avoid recomputation
+        if os.path.exists(mean_path):
+            tqdm.write(f"Loading cached mean image from {mean_path}...")
+            mean = torch.load(mean_path)
+        else:
+            tqdm.write("Computing mean image from training set...")
+            mean = compute_mean(
+                root_dir="./data/dataset/kitti/dataset",
+                sequences=train_seq,
+                img_size=(img_h, img_w),
+            )
+            torch.save(mean, mean_path)
+    else:
+        mean = None
+
     train_dataset = KITTIDataset(
         root_dir="./data/dataset/kitti/dataset",
         sequences=train_seq,
@@ -53,6 +74,7 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
         flow_dir=flow_dir,
         img_size=(img_h, img_w),
         stride=stride,
+        mean=mean,
         augment=False,
     )
     train_dataloader = DataLoader(
@@ -75,6 +97,7 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
             flow_dir=flow_dir,
             img_size=(img_h, img_w),
             stride=1,
+            mean=mean,
             augment=False,
         )
         val_dataloader = DataLoader(

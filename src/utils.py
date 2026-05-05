@@ -3,7 +3,10 @@ import os
 from typing import NamedTuple
 
 import numpy as np
+import torch
 from scipy.spatial.transform import Rotation
+from torchvision.io import ImageReadMode, decode_image
+from torchvision.transforms import v2
 from tqdm import tqdm
 
 
@@ -439,3 +442,30 @@ def print_rpe_report(result: RPEResult, prefix: str = "") -> None:
     )
     tqdm.write(f"{'Mean':>{col_w[0]}} | {mean_t:>{col_w[1]}} | {mean_r:>{col_w[2]}}")
     tqdm.write("\n")
+
+
+def compute_mean(
+    root_dir: str, sequences: list[str], img_size: tuple[int, int] = (192, 640)
+) -> torch.Tensor:
+    channel_sum = torch.zeros(3)
+    count = 0
+    pbar = tqdm(sequences, desc="Computing mean image", unit="sequence", leave=False)
+    for seq_id in pbar:
+        img_dir = os.path.join(root_dir, "sequences", seq_id, "image_2")
+        img_bar = tqdm(
+            sorted(os.listdir(img_dir)),
+            desc=f"Processing sequence {seq_id}",
+            unit="image",
+            leave=False,
+        )
+        for fname in img_bar:
+            if not fname.endswith(".png"):
+                continue
+            img = decode_image(os.path.join(img_dir, fname), mode=ImageReadMode.RGB)
+            img = v2.Resize(
+                img_size, interpolation=v2.InterpolationMode.BILINEAR, antialias=True
+            )(img)
+            img = img.float() / 255.0  # (3, H, W)
+            channel_sum += img.mean(dim=[1, 2])
+            count += 1
+    return channel_sum / count  # (3,)
