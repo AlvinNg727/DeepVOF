@@ -13,7 +13,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.dataset import KITTIDataset
-from src.models import DeepVO, NewDeepVO, PoseLoss, load_pretrained_flownet
+from src.models import DeepVO, DeepVOF, NewDeepVO, PoseLoss, load_pretrained_flownet
 from src.utils import (
     Logger,
     compute_ate,
@@ -72,6 +72,7 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
         color=True,
         seq_len=seq_len,
         flow_dir=flow_dir,
+        flow_only=True if flow_dir else False,
         img_size=(img_h, img_w),
         stride=stride,
         mean=mean,
@@ -95,6 +96,7 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
             color=True,
             seq_len=seq_len,
             flow_dir=flow_dir,
+            flow_only=True if flow_dir else False,
             img_size=(img_h, img_w),
             stride=1,
             mean=mean,
@@ -291,13 +293,19 @@ def train(
     cfg: dict,
 ) -> None:
     # Initialize model, loss, optimizer, and scheduler
-    model = NewDeepVO(
-        in_channels=6,
+    # model = NewDeepVO(
+    #     in_channels=6,
+    #     input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
+    #     lstm_dropout=cfg["train"]["lstm_dropout"],
+    #     conv_dropout=cfg["train"]["conv_dropout"],
+    # )
+    model = DeepVOF(
+        in_channels=2,
         input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
-        lstm_dropout=cfg["train"]["lstm_dropout"],
         conv_dropout=cfg["train"]["conv_dropout"],
+        lstm_dropout=cfg["train"]["lstm_dropout"],
     )
-    model = load_pretrained_flownet(model, cfg["paths"]["flownet_checkpoint"])
+    # model = load_pretrained_flownet(model, cfg["paths"]["flownet_checkpoint"])
     model.to(device)
     criterion = PoseLoss().to(device)
     optimizer = AdamW(

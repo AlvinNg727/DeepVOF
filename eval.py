@@ -10,7 +10,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.dataset import KITTIDataset
-from src.models import DeepVO, NewDeepVO
+from src.models import DeepVO, DeepVOF, NewDeepVO
 from src.utils import (
     accumulate_trajectory,
     align_trajectory,
@@ -26,7 +26,6 @@ def load_dataset(seq_id: str) -> tuple[DataLoader, DataLoader]:
         sequences=[seq_id],
         color=True,
         seq_len=1,
-        # flow_dir="./data/dataset/kitti/raft_flows",
         flow_dir=None,
         img_size=(192, 640),
         stride=1,
@@ -36,7 +35,8 @@ def load_dataset(seq_id: str) -> tuple[DataLoader, DataLoader]:
         root_dir="./data/dataset/kitti/dataset",
         sequences=[seq_id],
         seq_len=1,
-        flow_dir="./data/preprocessed_flow/raft_flow_20260405_223622",
+        flow_dir="./data/preprocessed_flow/raft_flow_20260505_154500",
+        flow_only=True,
         img_size=(192, 640),
         stride=1,
         augment=False,
@@ -65,7 +65,7 @@ def load_model(path: str, device: torch.device, in_channels: int) -> torch.nn.Mo
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Model file not found: {path}")
 
-    model = NewDeepVO(in_channels=6, input_res=(192, 640))
+    model = DeepVOF(in_channels=in_channels, input_res=(192, 640))
     checkpoint = torch.load(path, map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)
@@ -88,7 +88,8 @@ def plot_trajectories(
     for index, item in enumerate(trajectories):
         seq_id = str(item["seq_id"])
         gt_xyz = item["gt_xyz"]
-        rgb_aligned = item["rgb_aligned"]
+        # rgb_aligned = item["rgb_aligned"]
+        flow_aligned = item["flow_aligned"]
         color = cmap(index % cmap.N)
         ax = axes[index]
 
@@ -102,8 +103,8 @@ def plot_trajectories(
             label=f"GT {seq_id}",
         )
         ax.plot(
-            rgb_aligned[:, 0],
-            rgb_aligned[:, 2],
+            flow_aligned[:, 0],
+            flow_aligned[:, 2],
             linestyle="-",
             color=color,
             lw=2.0,
@@ -182,17 +183,17 @@ def main():
     )
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    rgb_model = load_model(
-        path=f"./models/{args.model_name}/{args.model_name}_best.pth",
+    # rgb_model = load_model(
+    #     path=f"./models/{args.model_name}/{args.model_name}_best.pth",
+    #     device=device,
+    #     in_channels=6,
+    # )
+
+    flow_model = load_model(
+        path="./models/DeepVOF_optical_flow/DeepVOF_optical_flow_best.pth",
         device=device,
         in_channels=2,
     )
-
-    # flow_model = load_model(
-    #     path="./models/DeepVOF_optical_flow/DeepVOF_optical_flow_best.pth",
-    #     device=device,
-    #     in_channels=4,
-    # )
 
     trajectories: list[dict[str, np.ndarray | str]] = []
 
@@ -200,15 +201,15 @@ def main():
         rgb_dataloader, flow_dataloader = load_dataset(seq_id)
         print(f"\nEvaluating Sequence {seq_id}...")
 
-        print("Running inference on RGB baseline model...")
-        rgb_preds, gts = run_inference(rgb_model, rgb_dataloader, device=device)
-        rgb_preds = rgb_preds.reshape(-1, 6)
-        gts = gts.reshape(-1, 6)
+        # print("Running inference on RGB baseline model...")
+        # rgb_preds, gts = run_inference(rgb_model, rgb_dataloader, device=device)
+        # rgb_preds = rgb_preds.reshape(-1, 6)
+        # gts = gts.reshape(-1, 6)
 
-        # print("Running inference on RGB + Flow model...")
-        # flow_preds, _ = run_inference(flow_model, flow_dataloader, device=device)
-        # print(f"Flow preds shape: {flow_preds.shape}, GTs shape: {gts.shape}")
-        # flow_preds = flow_preds.reshape(-1, 6)
+        print("Running inference on Flow model...")
+        flow_preds, gts = run_inference(flow_model, flow_dataloader, device=device)
+        flow_preds = flow_preds.reshape(-1, 6)
+        gts = gts.reshape(-1, 6)
 
         # print(rgb_preds.shape, flow_preds.shape, gts.shape)
         # return
@@ -219,14 +220,17 @@ def main():
         # flow_rpe = compute_rpe(flow_preds, gts)
 
         gt_xyz = accumulate_trajectory(gts)
-        rgb_xyz = accumulate_trajectory(rgb_preds)
-        rgb_aligned = align_trajectory(rgb_xyz, gt_xyz)
+        # rgb_xyz = accumulate_trajectory(rgb_preds)
+        # rgb_aligned = align_trajectory(rgb_xyz, gt_xyz)
+        flow_xyz = accumulate_trajectory(flow_preds)
+        flow_aligned = align_trajectory(flow_xyz, gt_xyz)
 
         trajectories.append(
             {
                 "seq_id": seq_id,
                 "gt_xyz": gt_xyz,
-                "rgb_aligned": rgb_aligned,
+                # "rgb_aligned": rgb_aligned,
+                "flow_aligned": flow_aligned,
             }
         )
 

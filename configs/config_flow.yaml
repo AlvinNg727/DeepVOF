@@ -1,19 +1,25 @@
 data:
-    flow_dir: "./data/preprocessed_flow/raft_flow_20260405_223622"
-    train_seq: [0, 2, 4, 6, 8, 9, 10]
-    val_seq: [3, 5, 7]
+    flow_dir: "./data/preprocessed_flow/raft_flow_20260505_154500"
+    train_seq: [0, 2, 4, 6, 8, 10]
+    val_seq: [3, 5, 7, 9]
     seq_len: 5
     img_h: 192
     img_w: 640
+    stride: 2
+    compute_mean: False
 
 train:
     epochs: 100
-    batch_size: 16
+    batch_size: 24
     lr: 1e-4
-    weight_decay: 1e-2
+    weight_decay: 1e-3
+    lstm_dropout: 0.2
+    conv_dropout: 0.2
+    warmup_epochs: 5
     grad_clip_cnn: 10.0
-    grad_clip_lstm: 1.0
+    grad_clip_lstm: 5.0
     amp: True
 
 paths:
-    model_name: "DeepVO_optical_flow"
+    model_name: "DeepVOF_optical_flow"
+    flownet_checkpoint: "./checkpoint/FlowNet2-S_checkpoint.pth"
