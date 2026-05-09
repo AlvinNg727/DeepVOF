@@ -2,11 +2,14 @@ data:
     flow_dir: # Set to empty string to disable loading optical flow data, else set to the directory containing the optical flow .npz files
     train_seq: [0, 2, 8, 9, 10]
     val_seq: [3, 4, 5, 6, 7]
+    color: True # Whether to load color images (3 channels) or grayscale (1 channel) - set to False for grayscale, True for color
+    flow_only: False # Whether to load only optical flow data (True) or both images and flow (False) - set to True to load only flow, False to load both images and flow
     seq_len: 6
     img_h: 192
     img_w: 640
     stride: 3
     compute_mean: True # Whether to compute per-channel mean for normalization (can be expensive, set to False to skip)
+    augment: False # Whether to apply data augmentation (random cropping, flipping, color jitter) during training
 
 train:
     epochs: 100

@@ -40,10 +40,13 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
     train_seq = parse_seq_param(cfg["data"]["train_seq"])
     val_seq = parse_seq_param(cfg["data"]["val_seq"])
 
+    color = cfg["data"]["color"]
+    flow_only = cfg["data"]["flow_only"]
     seq_len = cfg["data"]["seq_len"]
     img_h = cfg["data"]["img_h"]
     img_w = cfg["data"]["img_w"]
     stride = cfg["data"]["stride"]
+    augment = cfg["data"]["augment"]
     batch_size = cfg["train"]["batch_size"]
 
     # Compute mean image for normalization (optional, can be set to None to skip)
@@ -69,14 +72,14 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
     train_dataset = KITTIDataset(
         root_dir="./data/dataset/kitti/dataset",
         sequences=train_seq,
-        color=True,
+        color=color,
         seq_len=seq_len,
         flow_dir=flow_dir,
-        flow_only=True if flow_dir else False,
+        flow_only=flow_only,
         img_size=(img_h, img_w),
         stride=stride,
         mean=mean,
-        augment=False,
+        augment=augment,
     )
     train_dataloader = DataLoader(
         train_dataset,
@@ -93,10 +96,10 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
         val_dataset = KITTIDataset(
             root_dir="./data/dataset/kitti/dataset",
             sequences=[seq_id],
-            color=True,
+            color=color,
             seq_len=seq_len,
             flow_dir=flow_dir,
-            flow_only=True if flow_dir else False,
+            flow_only=flow_only,
             img_size=(img_h, img_w),
             stride=1,
             mean=mean,
@@ -292,20 +295,39 @@ def train(
     device: torch.device,
     cfg: dict,
 ) -> None:
+    use_flow = bool(cfg["data"]["flow_dir"])
+
+    # Input is always two consecutive frames.
+    if cfg["data"]["flow_only"]:
+        in_channels = 4  # 2 flow channels (u, v) x 2 frames
+    elif cfg["data"]["color"]:
+        in_channels = 8 if use_flow else 6  # RGB (+ optional flow) x 2 frames
+    else:
+        in_channels = 4 if use_flow else 2  # Grayscale (+ optional flow) x 2 frames
+
     # Initialize model, loss, optimizer, and scheduler
-    # model = NewDeepVO(
-    #     in_channels=6,
-    #     input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
-    #     lstm_dropout=cfg["train"]["lstm_dropout"],
-    #     conv_dropout=cfg["train"]["conv_dropout"],
-    # )
-    model = DeepVOF(
-        in_channels=2,
-        input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
-        conv_dropout=cfg["train"]["conv_dropout"],
-        lstm_dropout=cfg["train"]["lstm_dropout"],
-    )
-    # model = load_pretrained_flownet(model, cfg["paths"]["flownet_checkpoint"])
+    if not cfg["data"]["flow_only"]:
+        model = NewDeepVO(
+            in_channels=in_channels,
+            input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
+            lstm_dropout=cfg["train"]["lstm_dropout"],
+            conv_dropout=cfg["train"]["conv_dropout"],
+        )
+        # model = DeepVOF(
+        #     in_channels=in_channels,
+        #     input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
+        #     conv_dropout=cfg["train"]["conv_dropout"],
+        #     lstm_dropout=cfg["train"]["lstm_dropout"],
+        # )
+    else:
+        model = DeepVOF(
+            in_channels=2,
+            input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
+            conv_dropout=cfg["train"]["conv_dropout"],
+            lstm_dropout=cfg["train"]["lstm_dropout"],
+        )
+    if cfg["data"]["color"] and not use_flow:
+        model = load_pretrained_flownet(model, cfg["paths"]["flownet_checkpoint"])
     model.to(device)
     criterion = PoseLoss().to(device)
     optimizer = AdamW(
@@ -346,9 +368,7 @@ def train(
         )
 
     tqdm.write(f"Training {model_name} for {epochs} epochs...")
-    tqdm.write(
-        f"Flow input   : {'ON (4 channels)' if cfg['data']['flow_dir'] else 'OFF (2 channels)'}"
-    )
+    tqdm.write(f"Flow input   : {'ON' if cfg['data']['flow_dir'] else 'OFF'}")
     tqdm.write(f"Mixed prec.  : {'ON (float16)' if amp_enabled else 'OFF (float32)'}")
     tqdm.write(f"LR / WD      : {cfg['train']['lr']} / {cfg['train']['weight_decay']}")
     tqdm.write(f"Conv Dropout : {cfg['train']['conv_dropout']}")
