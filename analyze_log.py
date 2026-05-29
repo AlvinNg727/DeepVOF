@@ -10,7 +10,7 @@ def analyze_log(model_name, disable_plotting=False):
 
     df = pd.read_csv(log_file)
 
-    fig, axes = plt.subplots(1, 4, figsize=(20, 4))
+    fig, axes = plt.subplots(1, 3, figsize=(20, 4))
 
     # Loss curves
     df.dropna(subset=["epoch", "train_loss", "val_loss"]).plot(
@@ -25,15 +25,6 @@ def analyze_log(model_name, disable_plotting=False):
     # Learning rate schedule
     df.dropna(subset=["epoch", "lr"]).plot(
         x="epoch", y="lr", ax=axes[2], title="Learning Rate", color="green", logy=True
-    )
-
-    # t_weight and r_weight curves
-    df.dropna(subset=["epoch", "t_weight", "r_weight"]).plot(
-        x="epoch",
-        y=["t_weight", "r_weight"],
-        ax=axes[3],
-        title="Loss Weights",
-        color=["red", "purple"],
     )
 
     plt.tight_layout()
