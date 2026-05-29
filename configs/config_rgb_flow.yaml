@@ -1,0 +1,28 @@
+data:
+    flow_dir: "./data/preprocessed_flow/raft_flow_20260505_154500"
+    train_seq: [0, 2, 8, 9, 10]
+    val_seq: [3, 4, 5, 6, 7]
+    color: True # Whether to load color images (3 channels) or grayscale (1 channel) - set to False for grayscale, True for color
+    flow_only: False # Whether to load only optical flow data (True) or both images and flow (False) - set to True to load only flow, False to load both images and flow
+    seq_len: 6
+    img_h: 192
+    img_w: 640
+    stride: 3
+    compute_mean: True # Whether to compute per-channel mean for normalization (can be expensive, set to False to skip)
+    augment: False
+
+train:
+    epochs: 100
+    batch_size: 8
+    lr: 1e-4
+    weight_decay: 1e-4
+    lstm_dropout: 0.2
+    conv_dropout: 0.2
+    warmup_epochs: 5
+    grad_clip_cnn: 10.0
+    grad_clip_lstm: 5.0
+    amp: True
+
+paths:
+    model_name: "DeepVOF_rgb_flow4"
+    flownet_checkpoint: "./checkpoint/FlowNet2-S_checkpoint.pth"
