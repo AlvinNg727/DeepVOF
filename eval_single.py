@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.dataset import KITTIDataset
-from src.models import DeepVO, NewDeepVO
+from src.models import DeepVO, DeepVOF, NewDeepVO
 from src.utils import (
     accumulate_trajectory,
     align_trajectory,
@@ -27,9 +27,10 @@ def load_dataset(seq_id: str) -> DataLoader:
     dataset = KITTIDataset(
         root_dir="./data/dataset/kitti/dataset",
         sequences=[seq_id],
-        color=True,
+        # color=True,
         seq_len=1,
-        flow_dir=None,
+        flow_dir="./data/preprocessed_flow/raft_flow_20260505_154500",
+        flow_only=True,
         img_size=(192, 640),
         stride=1,
         augment=False,
@@ -49,7 +50,7 @@ def load_model(path: str, device: torch.device) -> torch.nn.Module:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Model checkpoint not found: {path}")
 
-    model = NewDeepVO(in_channels=6, input_res=(192, 640))
+    model = DeepVOF(in_channels=2, input_res=(192, 640))
     checkpoint = torch.load(path, map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)
