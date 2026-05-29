@@ -10,7 +10,8 @@ from torchvision.io import ImageReadMode, decode_image
 from torchvision.models.optical_flow import Raft_Large_Weights, raft_large
 from tqdm import tqdm
 
-SEQUENCES = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+# SEQUENCES = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+SEQUENCES = ["0", "1"]
 
 
 def load_model(device: torch.device) -> tuple[torch.nn.Module, callable]:
@@ -53,7 +54,7 @@ def preprocess_sequence(
     img_size: tuple[int, int],
     batch_size: int,
 ) -> None:
-    img_dir = os.path.join(seq_dir, "image_2")
+    img_dir = os.path.join(seq_dir, "sequence")
     frame_count = len(os.listdir(img_dir))
 
     # Create output directory if it doesn't exist
@@ -118,8 +119,8 @@ def preprocess_all(
     os.makedirs(output_dir, exist_ok=False)
 
     for seq in SEQUENCES:
-        seq_dir = os.path.join(kitti_root, "sequences", seq)
-        out_dir = os.path.join(output_dir, seq)
+        seq_dir = os.path.join(kitti_root, "frankfurt", seq)
+        out_dir = os.path.join(output_dir, "frankfurt", seq)
 
         preprocess_sequence(
             seq_dir,
