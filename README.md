@@ -1,63 +1,59 @@
 # DeepVOF
 
-DeepVOF — visual odometry experiments (KITTI / Cityscapes).
+DeepVOF is a PyTorch implementation of a deep learning-based visual odometry system that incorporates both RGB images and optical flow. The repository includes training code, preprocessing scripts for optical flow, and utilities for evaluation and visualization on the KITTI odometry dataset.
 
-This README describes how to prepare datasets, preprocess optical flow, train the available models, and run evaluation/inference utilities included in this repository.
-
-**Quick overview**
-
-- Project root: repository contains training code (`train.py`), preprocessing (`preprocess_flow.py`), and evaluation/visualisation scripts (e.g. `eval_single.py`, `export_poses.py`, `run_kitti.py`).
+- [DeepVOF](#deepvof)
+  - [Requirements](#requirements)
+  - [Dataset preparation](#dataset-preparation)
+  - [Preprocessing optical flow](#preprocessing-optical-flow)
+  - [Training](#training)
+  - [Evaluation and inference scripts](#evaluation-and-inference-scripts)
+  - [Export \& KITTI evaluation](#export--kitti-evaluation)
+  - [Tips](#tips)
+  - [Where outputs are stored](#where-outputs-are-stored)
 
 ## Requirements
 
 - Python >= 3.11
-- See `pyproject.toml` for dependency versions. Recommended packages include `torch`, `torchvision`, `numpy`, `matplotlib`, `opencv-python`, `pandas`, `pyyaml`, `scipy`, `tqdm`.
+- See `pyproject.toml` for dependencies
 
-Run repository scripts using `uv run` (the project is configured for `uv` in `pyproject.toml`).
-
-Examples:
-
-```bash
-uv run train.py --config configs/config_baseline.yaml
-uv run preprocess_flow.py --kitti-root ./data/dataset/kitti/dataset
-```
-
-Note: ensure you have a working Python environment and the `uv` CLI available. For GPU-enabled PyTorch builds, install a CUDA-compatible `torch`/`torchvision` wheel following <https://pytorch.org> before running training.
+Run `uv sync` to install dependencies from `pyproject.toml` (ensure you have `uv` installed).
 
 ## Dataset preparation
 
 1. KITTI Odometry
 
-- Download the KITTI odometry color images and pose archives yourself (KITTI website).
-- From the project root run:
+    - Download the KITTI odometry color images and pose archives yourself (KITTI website).
+    - From the project root run:
 
-```bash
-./setup_dataset.sh <kitti_color_zip> <kitti_pose_zip>
-```
+    ```bash
+    ./setup_dataset.sh <kitti_color_zip> <kitti_pose_zip>
+    ```
 
-This will extract files under `data/dataset/kitti` (the script removes unused sequences by default).
+    This will extract files under `data/dataset/kitti` (the script removes unused sequences by default).
 
-1. Cityscapes (optional)
+2. Cityscapes (optional)
 
-- If you want to use Cityscapes sequences, use `rename_cityscapes.py` to rename images into zero-padded frame order, and use `cityscapes_gps_to_kitti_odom.py` to convert Cityscapes GPS JSONs into KITTI-format poses.
+    The Cityscapes dataset was used for evaluating generalisation of the trained models. It is not required for training or evaluation on KITTI.
 
-Examples:
-
-```bash
-uv run rename_cityscapes.py path/to/city_folder --dry-run
-uv run cityscapes_gps_to_kitti_odom.py --input data/frankfurt/ --output data/dataset/cityscapes/poses/poses.txt
-```
+    - Download `leftImg8bit_sequence_trainvaltest.zip` and `vehicle_sequence.zip` from the Cityscapes website (requires registration).
+    - Keep only the `validation` sequences for use with DeepVOF
+    - Use `rename_cityscapes.py` and `cityscapes_gps_to_kitti_odom.py` to convert Cityscapes images and GPS data into a format compatible with the training and evaluation scripts. The training code expects zero-padded frame order for images and KITTI-format pose text files.
+  
+    ```bash
+    uv run rename_cityscapes.py path/to/city_folder
+    uv run cityscapes_gps_to_kitti_odom.py --input data/dataset/cityscapes/city/frankfurt/<seq_name>/ --output data/dataset/cityscapes/city/frankfurt/<seq_name>/poses.txt
+    ```
 
 ## Preprocessing optical flow
 
-Precompute RAFT optical flow (the repository ships a `preprocess_flow.py` using torchvision's RAFT weights):
+Precompute RAFT optical flow for the dataset (default arguments are set for KITTI):
 
 ```bash
-uv run preprocess_flow.py --kitti-root ./data/dataset/kitti/dataset --output-dir ./data/preprocessed_flow --height 192 --width 640 --batch-size 32
+uv run preprocess_flow.py --height 192 --width 640 --batch-size 32
 ```
 
 - The script writes compressed `.npz` (or `.pt`) flow files to a timestamped folder under `data/preprocessed_flow/raft_flow_<TIMESTAMP>/`.
-- Set `--kitti-root` to your dataset root if different.
 
 ## Training
 
@@ -79,6 +75,7 @@ Available config files and the intended model variants:
 Notes:
 
 - The YAML controls dataset sequences, image size, batch size, learning rate, dropout, and whether to load precomputed flow (`data.flow_dir`).
+- For detailed description of training options, look inside the `config_baseline.yaml` file.
 - The training run will create `models/<model_name>/` and write `config.yaml`, `logs/` and checkpoints: `<model_name>_best.pth` and `<model_name>_latest.pth`.
 - Resuming training is not implemented: ensure `models/<model_name>/` does not already exist when starting a fresh run.
 
@@ -93,7 +90,7 @@ The repository includes multiple utilities to run inference, export poses, visua
   - Run evaluation across many KITTI sequences and produce a combined trajectory figure saved to `./models/<MODEL>/evals` (or custom `--output-dir`).
 
 - `uv run export_poses.py --model-name <MODEL>`
-  - Run inference and export absolute poses in KITTI text format (`<seq>.txt`) to `./results/Cityscapes/<MODEL>` (or `--output-dir`). These files are suitable for evaluation with the external `kitti-odom-eval` utilities.
+  - Run inference and export absolute poses in KITTI text format (`<seq>.txt`) to `./results/<MODEL>` (or `--output-dir`). These files are suitable for evaluation with the external `kitti-odom-eval` utilities.
 
 - `uv run run_kitti.py --sequence <SEQ> [--rgb_weights ...] [--flow_weights ...] [--flowdir ...]`
   - Emulate / visualise predictions for one sequence. Produces a static figure (default `kitti_emulation.png`) and per-frame PNGs in `kitti_emulation_frames/` which can be stitched with `frames_to_vid.py`.
@@ -107,40 +104,31 @@ The repository includes multiple utilities to run inference, export poses, visua
 - `uv run plot_trajectories.py`
   - Utility to compare saved pose files (edit the `GROUND_TRUTH` / `MODELS` tables at the top of the script or adapt to your paths).
 
-- `uv run plot_flow.py`
-  - Quick script to visualise precomputed optical flow files.
-
 ## Export & KITTI evaluation
 
 To export predictions and evaluate with the KITTI odometry evaluation tools:
 
 1. Export predicted poses (KITTI text format):
 
-```bash
-uv run export_poses.py --model-name DeepVO_baseline
-```
+   ```bash
+   uv run export_poses.py --model-name DeepVO_baseline
+   ```
 
-1. Use the `kitti-odom-eval` folder included in the repo (or upstream evaluation code) to run quantitative evaluation. Example using the bundled `eval_odom.py` script in `kitti-odom-eval`:
+2. Use the `kitti-odom-eval` repo (or upstream evaluation code) to run quantitative evaluation. Example using the bundled `eval_odom.py` script in `kitti-odom-eval`:
 
-```bash
-uv run kitti-odom-eval/eval_odom.py --result ./results/DeepVO_baseline --align 7dof
-```
+   ```bash
+   uv run kitti-odom-eval/eval_odom.py --result ./results/DeepVO_baseline --align 7dof
+   ```
 
-Cloning the official KITTI odometry evaluation repo
+   Cloning the KITTI odometry evaluation repo
 
-If you don't already have the evaluation code locally, clone the upstream repository:
+   If you don't already have the evaluation code locally, clone the upstream repository:
 
-```bash
-git clone https://github.com/Huangying-Zhan/kitti-odom-eval.git kitti-odom-eval
-```
+   ```bash
+   git clone https://github.com/Huangying-Zhan/kitti-odom-eval.git kitti-odom-eval
+   ```
 
-After cloning you can run the evaluator via `uv run` as shown above (the script path is `kitti-odom-eval/eval_odom.py`).
-
-## Tips
-
-- For faster preprocessing/training use a machine with a CUDA-capable GPU and install a CUDA-enabled `torch` build.
-- If you run into memory issues, reduce `batch_size` or `seq_len` in the config YAMLs.
-- Precomputing RAFT optical flow to disk can save time during repeated experiments but requires disk space.
+   After cloning you can run the evaluator via `uv run` as shown above (the script path is `kitti-odom-eval/eval_odom.py`).
 
 ## Where outputs are stored
 
