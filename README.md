@@ -4,12 +4,12 @@ DeepVOF is a PyTorch implementation of a deep learning-based visual odometry sys
 
 - [DeepVOF](#deepvof)
   - [Requirements](#requirements)
+  - [Pretrained FlowNet models](#pretrained-flownet-models)
   - [Dataset preparation](#dataset-preparation)
   - [Preprocessing optical flow](#preprocessing-optical-flow)
   - [Training](#training)
   - [Evaluation and inference scripts](#evaluation-and-inference-scripts)
   - [Export \& KITTI evaluation](#export--kitti-evaluation)
-  - [Tips](#tips)
   - [Where outputs are stored](#where-outputs-are-stored)
 
 ## Requirements
@@ -18,6 +18,10 @@ DeepVOF is a PyTorch implementation of a deep learning-based visual odometry sys
 - See `pyproject.toml` for dependencies
 
 Run `uv sync` to install dependencies from `pyproject.toml` (ensure you have `uv` installed).
+
+## Pretrained FlowNet models
+
+The project uses pretrained FlowNet2-S for the CNN backbone. Download the checkpoint from the [https://github.com/NVIDIA/flownet2-pytorch](NVIDIA flownet2-pytorch) repository and place it in the `checkpoint/` directory.
 
 ## Dataset preparation
 
