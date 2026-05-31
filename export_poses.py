@@ -8,7 +8,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.dataset import CityscapesDataset, KITTIDataset
-from src.models import DeepVOF, NewDeepVO
+from src.models import DeepVOF_1, DeepVOF_2
 from src.utils import accumulate_trajectory_se3
 
 # ALL_SEQUENCES = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
@@ -51,8 +51,8 @@ def load_dataset(seq_id: str) -> DataLoader:
 def load_model(path: str, device: torch.device) -> torch.nn.Module:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Checkpoint not found: {path}")
-    model = NewDeepVO(in_channels=6, input_res=(192, 640))
-    # model = DeepVOF(in_channels=2, input_res=(192, 640))
+    model = DeepVOF_1(in_channels=6, input_res=(192, 640))
+    # model = DeepVOF_2(in_channels=2, input_res=(192, 640))
     checkpoint = torch.load(path, map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)

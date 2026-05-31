@@ -71,7 +71,7 @@ uv run train.py --config configs/config_baseline.yaml
 
 Available config files and the intended model variants:
 
-- `configs/config_baseline.yaml` → `DeepVO_baseline` (RGB-only NewDeepVO)
+- `configs/config_baseline.yaml` → `DeepVO_baseline` (RGB-only baseline)
 - `configs/config_flow.yaml` → `DeepVOF_optical_flow` (flow-only)
 - `configs/config_gray_flow.yaml` → `DeepVOF_gray_flow` (grayscale + flow)
 - `configs/config_rgb_flow.yaml` → `DeepVOF_rgb_flow4` (RGB + flow)

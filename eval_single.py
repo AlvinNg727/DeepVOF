@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.dataset import KITTIDataset
-from src.models import DeepVO, DeepVOF, NewDeepVO
+from src.models import DeepVOF_1, DeepVOF_2
 from src.utils import (
     accumulate_trajectory,
     align_trajectory,
@@ -46,11 +46,11 @@ def load_dataset(seq_id: str) -> DataLoader:
 
 
 def load_model(path: str, device: torch.device) -> torch.nn.Module:
-    """Load a NewDeepVO checkpoint from *path* and return in eval mode."""
+    """Load a DeepVOF checkpoint from *path* and return in eval mode."""
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Model checkpoint not found: {path}")
 
-    model = DeepVOF(in_channels=2, input_res=(192, 640))
+    model = DeepVOF_2(in_channels=2, input_res=(192, 640))
     checkpoint = torch.load(path, map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)
@@ -180,7 +180,7 @@ def plot_xyz_trajectories(
 
 def main() -> None:
     parser = ArgumentParser(
-        description="Evaluate a DeepVO model on a single KITTI sequence."
+        description="Evaluate a DeepVOF model on a single KITTI sequence."
     )
 
     # --- sequence selection ---

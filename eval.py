@@ -10,11 +10,8 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.dataset import KITTIDataset
-from src.models import DeepVO, DeepVOF, NewDeepVO
-from src.utils import (
-    accumulate_trajectory,
-    align_trajectory,
-)
+from src.models import DeepVOF_1, DeepVOF_2
+from src.utils import accumulate_trajectory, align_trajectory
 
 SEQUENCE_IDS = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
 # SEQUENCE_IDS = ["00"]
@@ -49,8 +46,8 @@ def load_model(path: str, device: torch.device, in_channels: int) -> torch.nn.Mo
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Model file not found: {path}")
 
-    model = NewDeepVO(in_channels=in_channels, input_res=(192, 640))
-    # model = DeepVOF(in_channels=in_channels, input_res=(192, 640))
+    model = DeepVOF_1(in_channels=in_channels, input_res=(192, 640))
+    # model = DeepVOF_2(in_channels=in_channels, input_res=(192, 640))
     checkpoint = torch.load(path, map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)

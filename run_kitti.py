@@ -11,14 +11,12 @@ import torch
 from torchvision.io import ImageReadMode, decode_image
 from torchvision.transforms import v2
 
-from src.models import DeepVOF, NewDeepVO
+from src.models import DeepVOF_1, DeepVOF_2
 from src.utils import accumulate_trajectory, load_poses, relative_poses
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(
-        description="Emulate NewDeepVO / DeepVOF on a KITTI sequence."
-    )
+    p = argparse.ArgumentParser(description="Emulate DeepVOF on a KITTI sequence.")
     p.add_argument(
         "--rootdir",
         default="./data/dataset/kitti/dataset",
@@ -28,12 +26,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--rgb_weights",
         default="./models/DeepVO_baseline2/DeepVO_baseline2_best.pth",
-        help="Path to NewDeepVO checkpoint (.pth).",
+        help="Path to DeepVOF (RGB) checkpoint (.pth).",
     )
     p.add_argument(
         "--flow_weights",
         default="./models/DeepVOF_optical_flow/DeepVOF_optical_flow_best.pth",
-        help="Path to DeepVOF checkpoint (.pth).",
+        help="Path to DeepVOF (Flow) checkpoint (.pth).",
     )
     p.add_argument(
         "--flowdir",
@@ -66,7 +64,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def load_image_color(path: str, imgsize: tuple[int, int]) -> torch.Tensor:
-    """Load a colour RGB image, resize, and normalise to [0, 1].  → (3, H, W)."""
+    """Load a color RGB image, resize, and normalise to [0, 1].  → (3, H, W)."""
     img = decode_image(path, mode=ImageReadMode.RGB)
     img = v2.Resize(
         size=imgsize, interpolation=v2.InterpolationMode.BILINEAR, antialias=True
@@ -158,15 +156,15 @@ def visualise(
     rgb_frames: list[np.ndarray],  # list of HxWx3 uint8 images
     flow_frames: list[np.ndarray],  # list of HxWx2 flow arrays (or None)
     gt_poses_rel: list[np.ndarray],  # GT relative poses
-    rgb_pred_rel: list[np.ndarray],  # NewDeepVO predictions
-    flow_pred_rel: list[np.ndarray],  # DeepVOF predictions
+    rgb_pred_rel: list[np.ndarray],  # RGB predictions
+    flow_pred_rel: list[np.ndarray],  # RGB+Flow predictions
     frame_idx: int,
     save_path: str,
 ):
     """
     Build a figure with:
       Row 1 — current RGB frame  |  flow visualisation (if available)
-      Row 2 — trajectory (X-Z plane): GT, DeepVO, DeepVOF
+      Row 2 — trajectory (X-Z plane): GT, DeepVOF_1, DeepVOF_2
     """
     fig = plt.figure(figsize=(16, 9), facecolor="#181818")
 
@@ -207,7 +205,7 @@ def visualise(
     )
     ax_rgb.axis("off")
 
-    # ── top-right: optical flow (HSV colour wheel) ───────────────────────────
+    # ── top-right: optical flow (HSV color wheel) ───────────────────────────
     ax_flow = fig.add_subplot(gs[0, 1])
     if flow_frames and flow_frames[frame_idx] is not None:
         flow = flow_frames[frame_idx]  # (H, W, 2)
@@ -255,8 +253,8 @@ def visualise(
         ax_traj.scatter(xz[-1, 0], xz[-1, 1], color=color, s=40, zorder=zorder + 1)
 
     _plot_traj(gt_poses_rel, clr_gt, "Ground Truth", lw=2.2, zorder=4)
-    _plot_traj(rgb_pred_rel, clr_rgb, "DeepVO (RGB)", lw=1.8, zorder=3)
-    _plot_traj(flow_pred_rel, clr_flow, "DeepVO (Flow)", lw=1.8, zorder=3)
+    _plot_traj(rgb_pred_rel, clr_rgb, "DeepVOF (RGB)", lw=1.8, zorder=3)
+    _plot_traj(flow_pred_rel, clr_flow, "DeepVOF (Flow)", lw=1.8, zorder=3)
 
     # mark start
     ax_traj.scatter([0], [0], color="white", s=80, zorder=6, marker="*", label="Start")
@@ -326,7 +324,7 @@ def main():
         rgb_tensors.append(t)
         rgb_np.append((t.permute(1, 2, 0).numpy() * 255).clip(0, 255).astype(np.uint8))
 
-    # Build stacked-frame inputs for DeepVO (colour)
+    # Build stacked-frame inputs for DeepVOF (color)
     # Each step: cat(frame_i, frame_i+1) → (6, H, W)
     rgb_inputs: list[torch.Tensor] = [
         torch.cat([rgb_tensors[i], rgb_tensors[i + 1]], dim=0)
@@ -355,8 +353,8 @@ def main():
         flow_np = [np.zeros((*imgsize, 2)) for _ in range(n_frames)]
 
     # ── build models ──────────────────────────────────────────────────────────
-    print("[info] Building DeepVO (RGB, in_channels=6) …")
-    rgb_model = NewDeepVO(in_channels=6, input_res=imgsize).to(device)
+    print("[info] Building DeepVOF (RGB, in_channels=6) …")
+    rgb_model = DeepVOF_1(in_channels=6, input_res=imgsize).to(device)
     if args.rgb_weights:
         ckpt = torch.load(args.rgb_weights, map_location=device, weights_only=True)
         state = ckpt.get("model_state_dict", ckpt.get("state_dict", ckpt))
@@ -366,7 +364,7 @@ def main():
         print("[warn]   No checkpoint provided — using randomly initialised weights.")
 
     print("[info] Building DeepVOF (flow, in_channels=2) …")
-    flow_model = DeepVOF(in_channels=2, input_res=imgsize).to(device)
+    flow_model = DeepVOF_2(in_channels=2, input_res=imgsize).to(device)
     if args.flow_weights:
         ckpt = torch.load(args.flow_weights, map_location=device, weights_only=True)
         state = ckpt.get("model_state_dict", ckpt.get("state_dict", ckpt))
@@ -376,17 +374,17 @@ def main():
         print("[warn]   No checkpoint provided — using randomly initialised weights.")
 
     # ── run inference ─────────────────────────────────────────────────────────
-    print("[info] Running DeepVO …")
+    print("[info] Running DeepVOF (RGB) …")
     rgb_pred_rel = run_model(rgb_model, rgb_inputs, device, seqlen)
 
-    print("[info] Running DeepVOF …")
+    print("[info] Running DeepVOF (Flow) …")
     # DeepVOF expects (seqlen, 2, H, W) windows
     # Each element in flow_inputs is already (2, H, W); we just window them
     flow_pred_rel = run_model(flow_model, flow_inputs, device, seqlen)
 
     print(
-        f"[info] Predictions — DeepVO: {len(rgb_pred_rel)} poses, "
-        f"DeepVOF: {len(flow_pred_rel)} poses, GT: {len(gt_rel)} poses."
+        f"[info] Predictions — DeepVOF (RGB): {len(rgb_pred_rel)} poses, "
+        f"DeepVOF (Flow): {len(flow_pred_rel)} poses, GT: {len(gt_rel)} poses."
     )
 
     # Trim all to the same length for fair comparison

@@ -13,7 +13,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.dataset import KITTIDataset
-from src.models import DeepVO, DeepVOF, NewDeepVO, PoseLoss, load_pretrained_flownet
+from src.models import DeepVOF_1, DeepVOF_2, PoseLoss, load_pretrained_flownet
 from src.utils import (
     Logger,
     compute_ate,
@@ -307,20 +307,20 @@ def train(
 
     # Initialize model, loss, optimizer, and scheduler
     if not cfg["data"]["flow_only"]:
-        model = NewDeepVO(
+        model = DeepVOF_1(
             in_channels=in_channels,
             input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
             lstm_dropout=cfg["train"]["lstm_dropout"],
             conv_dropout=cfg["train"]["conv_dropout"],
         )
-        # model = DeepVOF(
+        # model = DeepVOF_2(
         #     in_channels=in_channels,
         #     input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
         #     conv_dropout=cfg["train"]["conv_dropout"],
         #     lstm_dropout=cfg["train"]["lstm_dropout"],
         # )
     else:
-        model = DeepVOF(
+        model = DeepVOF_2(
             in_channels=2,
             input_res=(cfg["data"]["img_h"], cfg["data"]["img_w"]),
             conv_dropout=cfg["train"]["conv_dropout"],
@@ -540,7 +540,7 @@ def main(cfg: dict) -> None:
 
 
 if __name__ == "__main__":
-    parser = ArgumentParser(description="Train DeepVO on KITTI Odometry dataset")
+    parser = ArgumentParser(description="Train DeepVOF on KITTI Odometry dataset")
     parser.add_argument(
         "--config",
         type=str,
