@@ -10,9 +10,6 @@ from torchvision.io import ImageReadMode, decode_image
 from torchvision.models.optical_flow import Raft_Large_Weights, raft_large
 from tqdm import tqdm
 
-# SEQUENCES = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
-SEQUENCES = ["0", "1"]
-
 
 def load_model(device: torch.device) -> tuple[torch.nn.Module, callable]:
     weights = Raft_Large_Weights.DEFAULT
@@ -46,6 +43,7 @@ def compute_flow(
 
 
 def preprocess_sequence(
+    dataset: str,
     seq_dir: str,
     output_dir: str,
     model: torch.nn.Module,
@@ -54,7 +52,10 @@ def preprocess_sequence(
     img_size: tuple[int, int],
     batch_size: int,
 ) -> None:
-    img_dir = os.path.join(seq_dir, "sequence")
+    if dataset == "kitti":
+        img_dir = os.path.join(seq_dir, "image_2")
+    elif dataset == "cityscapes":
+        img_dir = os.path.join(seq_dir, "sequence")
     frame_count = len(os.listdir(img_dir))
 
     # Create output directory if it doesn't exist
@@ -101,7 +102,8 @@ def preprocess_sequence(
 
 
 def preprocess_all(
-    kitti_root: str,
+    dataset: str,
+    dataset_root: str,
     output_dir: str,
     img_size: tuple[int, int],
     batch_size: int,
@@ -111,18 +113,28 @@ def preprocess_all(
         torch.backends.cudnn.benchmark = True
     model, preprocess = load_model(device)
 
-    output_name = f"raft_flow_{datetime.now():%Y%m%d_%H%M%S}"
+    output_name = f"raft_flow_{dataset}_{datetime.now():%Y%m%d_%H%M%S}"
 
     # Create output directory if it doesn't exist
     os.makedirs(output_dir, exist_ok=True)
     output_dir = os.path.join(output_dir, output_name)
     os.makedirs(output_dir, exist_ok=False)
 
-    for seq in SEQUENCES:
-        seq_dir = os.path.join(kitti_root, "frankfurt", seq)
-        out_dir = os.path.join(output_dir, "frankfurt", seq)
+    if dataset == "kitti":
+        sequences = [f"{i:02d}" for i in range(11)]
+    elif dataset == "cityscapes":
+        sequences = [f"{i:02d}" for i in range(2)]
+
+    for seq in sequences:
+        if dataset == "kitti":
+            seq_dir = os.path.join(dataset_root, "sequences", seq)
+            out_dir = os.path.join(output_dir, seq)
+        elif dataset == "cityscapes":
+            seq_dir = os.path.join(dataset_root, "frankfurt", seq)
+            out_dir = os.path.join(output_dir, "frankfurt", seq)
 
         preprocess_sequence(
+            dataset,
             seq_dir,
             out_dir,
             model,
@@ -137,12 +149,28 @@ def preprocess_all(
 
 if __name__ == "__main__":
     parser = ArgumentParser()
+
+    dataset = parser.add_mutually_exclusive_group()
+    dataset.add_argument(
+        "--kitti",
+        action="store_true",
+        dest="dataset",
+        help="Preprocess RAFT flow for KITTI dataset. (default)",
+    )
+    dataset.add_argument(
+        "--cityscapes",
+        action="store_true",
+        dest="dataset",
+        help="Preprocess RAFT flow for Cityscapes dataset.",
+    )
+
     parser.add_argument(
-        "--kitti-root",
+        "--dataset-root",
         type=str,
         default="./data/dataset/kitti/dataset",
-        help="Path to KITTI dataset root directory.",
+        help="Path to dataset root directory. (e.g. ./data/dataset/kitti/dataset (default) or ./data/dataset/cityscapes/city)",
     )
+
     parser.add_argument(
         "--output-dir",
         type=str,
@@ -167,10 +195,14 @@ if __name__ == "__main__":
         default=32,
         help="Number of frame pairs to process per RAFT forward pass.",
     )
+
+    parser.set_defaults(dataset="kitti")
+
     args = parser.parse_args()
 
     preprocess_all(
-        kitti_root=args.kitti_root,
+        dataset=args.dataset,
+        dataset_root=args.dataset_root,
         output_dir=args.output_dir,
         img_size=(args.height, args.width),
         batch_size=args.batch_size,
