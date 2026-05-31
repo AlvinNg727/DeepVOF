@@ -15,45 +15,29 @@ from src.utils import accumulate_trajectory_se3
 ALL_SEQUENCES = ["0", "1"]
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def load_dataset(seq_id: str) -> DataLoader:
-    # dataset = KITTIDataset(
-    #     root_dir="./data/dataset/kitti/dataset",
-    #     sequences=[seq_id],
-    #     # color=False,
-    #     seq_len=1,
-    #     flow_dir="./data/preprocessed_flow/raft_flow_20260505_154500",
-    #     flow_only=True,
-    #     img_size=(192, 640),
-    #     stride=1,
-    #     augment=False,
-    # )
-    # dataset = KITTIDataset(
-    #     root_dir="./data/dataset/kitti/dataset",
-    #     sequences=[seq_id],
-    #     color=False,
-    #     seq_len=1,
-    #     flow_dir="./data/preprocessed_flow/raft_flow_20260505_154500",
-    #     flow_only=False,
-    #     img_size=(192, 640),
-    #     stride=1,
-    #     augment=False,
-    # )
-    dataset = CityscapesDataset(
-        root_dir="./data/dataset/cityscapes/city",
+    dataset = KITTIDataset(
+        root_dir="./data/dataset/kitti/dataset",
         sequences=[seq_id],
-        color=True,
+        color=False,
         seq_len=1,
-        flow_dir="./data/preprocessed_flow/raft_flow_20260511_072136/frankfurt",
+        flow_dir="./data/preprocessed_flow/raft_flow_20260505_154500",
         flow_only=False,
         img_size=(192, 640),
         stride=1,
         augment=False,
     )
+    # dataset = CityscapesDataset(
+    #     root_dir="./data/dataset/cityscapes/city",
+    #     sequences=[seq_id],
+    #     color=True,
+    #     seq_len=1,
+    #     flow_dir="./data/preprocessed_flow/raft_flow_20260511_072136/frankfurt",
+    #     flow_only=False,
+    #     img_size=(192, 640),
+    #     stride=1,
+    #     augment=False,
+    # )
     return DataLoader(
         dataset,
         batch_size=1,
@@ -67,7 +51,7 @@ def load_dataset(seq_id: str) -> DataLoader:
 def load_model(path: str, device: torch.device) -> torch.nn.Module:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Checkpoint not found: {path}")
-    model = NewDeepVO(in_channels=8, input_res=(192, 640))
+    model = NewDeepVO(in_channels=6, input_res=(192, 640))
     # model = DeepVOF(in_channels=2, input_res=(192, 640))
     checkpoint = torch.load(path, map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
@@ -120,11 +104,6 @@ def save_kitti_poses(poses_se3: np.ndarray, out_path: Path) -> None:
             row = T[:3, :].flatten()
             f.write(" ".join(f"{v:.6e}" for v in row) + "\n")
     print(f"  [saved] {out_path}  ({len(poses_se3)} poses)")
-
-
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
 
 
 def main() -> None:
@@ -182,9 +161,7 @@ def main() -> None:
         model_tag = args.model_name
 
     output_dir = (
-        Path(args.output_dir)
-        if args.output_dir
-        else Path("./results/Cityscapes") / model_tag
+        Path(args.output_dir) if args.output_dir else Path("./results") / model_tag
     )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
