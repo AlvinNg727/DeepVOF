@@ -11,8 +11,8 @@ from src.dataset import CityscapesDataset, KITTIDataset
 from src.models import DeepVOF_1, DeepVOF_2
 from src.utils import accumulate_trajectory_se3
 
-# ALL_SEQUENCES = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
-ALL_SEQUENCES = ["0", "1"]
+ALL_SEQUENCES = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+# ALL_SEQUENCES = ["0", "1"]
 
 
 def load_dataset(seq_id: str) -> DataLoader:
