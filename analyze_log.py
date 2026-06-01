@@ -6,7 +6,7 @@ import pandas as pd
 
 
 def analyze_log(model_name, disable_plotting=False):
-    log_file = os.path.join("models", args.model_name, "logs", "log.csv")
+    log_file = os.path.join("models", model_name, "logs", "log.csv")
 
     df = pd.read_csv(log_file)
 
