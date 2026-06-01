@@ -119,7 +119,6 @@ def load_dataset(cfg: dict) -> tuple[DataLoader, list[DataLoader]]:
     return train_dataloader, val_dataloaders
 
 
-# @torch.compile(mode="reduce-overhead")
 def train_epoch(
     model: nn.Module,
     loader: DataLoader,
@@ -203,7 +202,6 @@ def train_epoch(
 
 
 @torch.no_grad()
-# @torch.compile(mode="reduce-overhead")
 def validate(
     model: nn.Module,
     loaders: list[DataLoader],
