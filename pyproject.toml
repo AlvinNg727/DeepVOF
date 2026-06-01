@@ -1,7 +1,7 @@
 [project]
 name = "deepvof"
 version = "0.1.0"
-description = "Add your description here"
+description = "Deep visual odometry with optical flow"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
